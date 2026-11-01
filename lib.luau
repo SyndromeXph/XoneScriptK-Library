@@ -5597,11 +5597,30 @@ else
 		Title.Position = UDim2.new(0, 6, 0, 9);
 	end;
 end;
+	local SubtitleText = tostring(Opts.Subtitle or Opts.SubTitle or "");
+	local Subtitle = nil;
+	if SubtitleText ~= "" then
+		Subtitle = self:CreateInstance("TextLabel", {
+			Name                   = "Subtitle";
+			Parent                 = Outer;
+			Position               = UDim2.new(0, Title.Position.X.Offset, 0, 28);
+			Size                   = UDim2.new(0, 260, 0, 13);
+			BackgroundTransparency = 1;
+			BorderSizePixel        = 0;
+			Text                   = SubtitleText;
+			TextColor3             = Color3.fromHex("8C8F99");
+			TextSize               = 11;
+			TextXAlignment         = Enum.TextXAlignment.Left;
+			TextYAlignment         = Enum.TextYAlignment.Center;
+			TextTruncate           = Enum.TextTruncate.AtEnd;
+		});
+		if ProggyCleanFont then Subtitle.FontFace = ProggyCleanFont end;
+	end;
 	local Content = self:CreateInstance("Frame", {
 		Name             = "Content";
 		Parent           = Outer;
-		Position         = UDim2.new(0, 5, 0, 34);
-		Size             = UDim2.new(1, -10, 1, -39);
+		Position         = UDim2.new(0, 5, 0, Subtitle and 50 or 34);
+		Size             = UDim2.new(1, -10, 1, Subtitle and -55 or -39);
 		BackgroundColor3 = Color3.fromHex("FFFFFF");
 		BorderSizePixel  = 0;
 	});
@@ -6451,6 +6470,10 @@ RegisterGradLerp(GradEntry)
 				self._ActiveFade = nil; self._FadeClean = true;
 			end);
 		end;
+	end;
+	function Window:SetSubtitle(Text)
+		if not Subtitle then return end;
+		Subtitle.Text = tostring(Text or "");
 	end;
 	function Window:Toggle()
 		self:SetVisible(not self.Visible);
