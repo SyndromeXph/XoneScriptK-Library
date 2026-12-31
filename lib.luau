@@ -5030,9 +5030,11 @@ function Library:Window(Opts)
         if reflow then
             wash.Rotation=vertical and 0 or 90
             pageFocus.Size=box(w,h)
-            spine.Visible=vertical
             if vertical then
                 spine.Position=box(0,5); spine.Size=box(3,h-10)
+            else
+                local span=math.clamp(math.floor(w*0.62),30,68)
+                spine.Position=box(math.floor((w-span)/2),0); spine.Size=box(span,2)
             end
         end
         local tint=Library.Accent
