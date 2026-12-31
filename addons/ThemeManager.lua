@@ -12,7 +12,7 @@ local ThemeManager = {
     _Mounted = setmetatable({}, { __mode = "k" }),
     _UnloadBound = false,
     BuiltInThemes = {
-        Default = { 1, { Accent = "AC8AFB" } },
+        Default = { 1, { Accent = "FFFFFF" } },
         BBOT = { 2, { Accent = "7E48A3" } },
         Fatality = { 3, { Accent = "C50754" } },
         Jester = { 4, { Accent = "DB4467" } },
@@ -335,13 +335,13 @@ function ThemeManager:UpdateContrastWarning()
     local Report = self:GetContrastReport()
     if Report.Passes then
         Label:SetText(string.format("Contrast check: good (%.1f:1)", Report.Ratio))
-        Label:SetColor(Color3.fromHex("BFC4CC"))
+        Label:SetColor(Color3.fromHex("CCCCCC"))
     else
         Label:SetText(string.format(
             "Low accent contrast: %.1f:1. Aim for at least %.1f:1.",
             Report.Ratio, ContrastWarnThreshold
         ))
-        Label:SetColor(Color3.fromHex("F97583"))
+        Label:SetColor(Color3.fromHex("FFFFFF"))
         if not self.ContrastWasPoor then
             Notify("The accent may be difficult to see against the background", 5)
         end
