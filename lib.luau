@@ -370,7 +370,11 @@ end
 function Library:_RefreshFlow()
     local colors=accentRamp(self.Accent,self._ReduceAnimations)
     for _,g in ipairs(self.AccentGradients) do
-        if g.Parent then g.Color=colors; g.Offset=flowOffset() end
+        if g.Parent then
+            g.Color=colors
+            local v=flowOffset()
+            g.Offset=(g.Name=='PageSweep' and g.Rotation==90) and Vector2.new(0,v.X) or v
+        end
     end
 end
 -- Each animated object has one owner. Cancel first, then install a fresh
@@ -448,12 +452,15 @@ local function stepMotion(dt)
     phase=(phase+elapsed*rate/3.75)%1
     elapsed=0
     local offset=flowOffset()
+    local down=Vector2.new(0,offset.X)
     local gradients=Library.AccentGradients
     for i=#gradients,1,-1 do
         local g=gradients[i]
         local holder=g.Parent
         if not holder then table.remove(gradients,i)
-        elseif holder.BackgroundTransparency<1 and Library:IsEffectivelyVisible(holder) then g.Offset=offset end
+        elseif holder.BackgroundTransparency<1 and Library:IsEffectivelyVisible(holder) then
+            g.Offset=(g.Name=='PageSweep' and g.Rotation==90) and down or offset
+        end
     end
 end
 Library.Keybinds         = {};
@@ -4986,16 +4993,114 @@ function Library:Window(Opts)
     Window.PageBar=strip('PageBar',5); Window.TabBar=strip('TabBar',4)
     local rail=ui('Frame',Content,{Name='RailLine',BackgroundColor3=line})
     local empty=label(Content,'No tabs yet',14); empty.TextColor3=muted; empty.TextXAlignment=Enum.TextXAlignment.Center
+    -- XoneScriptK / Page rail 1.0
+    -- One shared focus surface on the scroll canvas. Buttons stay fixed and
+    -- clickable while the light moves; only the selected page owns the shine.
+    local pageFocus=ui('Frame',Window.PageBar,{
+        Name='PageFocus',Size=box(0,0),Position=box(0,0),BackgroundColor3=ink,
+        BackgroundTransparency=0,Active=false,Interactable=false,Visible=false,ZIndex=1
+    })
+    Window.PageIndicator=pageFocus
+    local wash=Library:CreateInstance('UIGradient',{
+        Parent=pageFocus,Name='Falloff',Rotation=0,
+        Transparency=NewNumberSequence({
+            NewNumberSequenceKeypoint(0,0.80),NewNumberSequenceKeypoint(0.16,0.87),
+            NewNumberSequenceKeypoint(0.55,0.94),NewNumberSequenceKeypoint(1,1)
+        })
+    })
+    local spine=ui('Frame',pageFocus,{Name='Spine',Active=false,Interactable=false,
+        BackgroundColor3=ink,Size=box(0,0),ZIndex=2})
+    local selectedPage,selectionSide,selectionWidth,selectionHeight
+    local function placeSelection(animated)
+        local current=Window._ActivePage
+        if not current or not Window.PageBar.Visible then
+            Library:_StopMotion(pageFocus,false)
+            pageFocus.Visible=false
+            if selectedPage then selectedPage.Mark.Visible=false end
+            selectedPage=nil
+            return
+        end
+        local side=Window._PageBarW
+        local vertical=side>0
+        local w,h=current.Button.Size.X.Offset,current.Button.Size.Y.Offset
+        local destination=current.Button.Position
+        local changed=selectedPage~=current
+        local reflow=selectionSide~=side or selectionWidth~=w or selectionHeight~=h
+        if selectedPage and changed then selectedPage.Mark.Visible=false end
+        if reflow then
+            wash.Rotation=vertical and 0 or 90
+            pageFocus.Size=box(w,h)
+            spine.Visible=vertical
+            if vertical then
+                spine.Position=box(0,5); spine.Size=box(3,h-10)
+            end
+        end
+        local tint=Library.Accent
+        if tint.R+tint.G+tint.B<0.95 then tint=ink end
+        pageFocus.BackgroundColor3=ink:Lerp(tint,0.32)
+        spine.BackgroundColor3=tint
+        local mark=current.Mark
+        if changed or reflow then
+            local g=mark:FindFirstChildOfClass('UIGradient')
+            g.Rotation=vertical and 90 or 0
+            g.Offset=vertical and Vector2.new(0,flowOffset().X) or flowOffset()
+        end
+        mark.Visible=true
+        local slide=changed and selectedPage~=nil and animated and Window.Visible and not reflow
+        pageFocus.Visible=true
+        if changed or reflow or not animated then
+            -- Use the current interpolated position on a rapid second selection.
+            -- Skip long journeys when search jumps outside the visible viewport.
+            local maxTravel=vertical and Window.PageBar.Size.Y.Offset or Window.PageBar.Size.X.Offset
+            local distance=vertical and math.abs(pageFocus.Position.Y.Offset-destination.Y.Offset)
+                or math.abs(pageFocus.Position.X.Offset-destination.X.Offset)
+            if distance>maxTravel then slide=false end
+            Library:_Motion(pageFocus,slide and 0.22 or 0,{Position=destination})
+        end
+        selectedPage,selectionSide,selectionWidth,selectionHeight=current,side,w,h
+    end
+    local function paintPage(p,active,animated)
+        local side=Window._PageBarW
+        local narrow=side==0
+        local hover=p.Hover and not active
+        local key=active and 2 or hover and 1 or 0
+        if p._pageKey==key and p._pageSide==side and p._pageTint==Library.Accent then return end
+        local dt=(animated and p._pageSide==side and Window.Visible) and (active and 0.20 or 0.15) or 0
+        p._pageKey,p._pageSide,p._pageTint=key,side,Library.Accent
+        local icon=p.IconImage
+        local left=narrow and 3 or icon and (side>110 and 35 or 26) or 10
+        local shift=narrow and 0 or active and (side>110 and 4 or 3) or hover and 1 or 0
+        local idle=rgb('A0A0A0')
+        local col=active and Library.Accent or hover and rgb('E0E0E0') or idle
+        if col.R+col.G+col.B<0.95 then col=ink end
+        p.Label.TextXAlignment=narrow and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+        Library:_Motion(p.Label,dt,{
+            Position=box(left+shift,0),Size=rect(1,-left-shift-3,1,0),TextColor3=active and ink or col
+        })
+        if icon then
+            icon.Visible=not narrow
+            Library:_Motion(icon,dt,{ImageColor3=col,Position=rect(0,(side>110 and 11 or 6)+shift,0.5,-7)})
+        end
+        Library:_Motion(p.Button,dt,{BackgroundTransparency=hover and 0.72 or 1})
+    end
     local function navButton(parent,name,text,isPage)
         local b=ui('TextButton',parent,{Name=name,Text='',BackgroundColor3=line,BackgroundTransparency=1,AutoButtonColor=false})
         local lbl=label(b,text,12)
         lbl.TextXAlignment=Enum.TextXAlignment.Center
+        if isPage then
+            b.ZIndex=3
+            local sweep=ui('Frame',spine,{Name='Selected',Active=false,Interactable=false,Size=full,
+                BackgroundColor3=ink,BackgroundTransparency=0.32,Visible=false,ZIndex=2})
+            Library:_FlowLine(sweep).Name='PageSweep'
+            return b,lbl,sweep
+        end
         local mark=ui('Frame',b,{Name='Selected',BackgroundColor3=ink,BackgroundTransparency=1,
             Size=rect(0,0,0,2),Position=rect(0.5,0,1,-2),AnchorPoint=Vector2.new(0.5,0),Visible=false})
         Library:_FlowLine(mark)
         return b,lbl,mark
     end
     local function paint(t,active,animate)
+        if t.Tabs then return paintPage(t,active,animate) end
         local key=(active and 2 or 0)+(t.Hover and 1 or 0)
         if key==t._navKey and t._navAccent==Library.Accent then return end
         local first=t._navKey==nil
@@ -5019,6 +5124,7 @@ function Library:Window(Opts)
         end
     end
     local function paintNav(animated)
+        placeSelection(animated)
         for _,p in ipairs(Window._Pages) do paint(p,p==Window._ActivePage,animated) end
         for _,t in ipairs(Window._Tabs) do paint(t,t.Active,animated) end
     end
@@ -5082,14 +5188,6 @@ function Library:Window(Opts)
                 reveal(bar,pages,false,W-16,pageHeight,bw,pageHeight,Window._ActivePage)
             else
                 reveal(bar,pages,true,side-16,ch-10,side-18,pageHeight,Window._ActivePage)
-            end
-            for _,p in ipairs(pages) do
-                local icon=p.IconImage
-                if icon then icon.Visible=not narrow end
-                local left=narrow and 3 or icon and (side>110 and 35 or 26) or 10
-                p.Label.Position=box(left,0); p.Label.Size=rect(1,-left-3,1,0)
-                p.Label.TextXAlignment=narrow and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-                if icon then icon.Position=rect(0,side>110 and 11 or 6,0.5,-7) end
             end
         end
         local tabs=Window._ActivePage and Window._ActivePage.Tabs or Window._Tabs
