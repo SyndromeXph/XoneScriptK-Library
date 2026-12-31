@@ -458,11 +458,12 @@ function SaveManager:ApplyToGroupbox(Groupbox)
         return Names
     end
 
+    local names = GetConfigNames()
     local ConfigList = Groupbox:List({
         Name = "Configs",
-        Options = GetConfigNames(),
-        Default = "default",
-        Height = 90,
+        Options = names,
+        Default = names[1],
+        Height = self.Library.IsMobile and 124 or 98,
     })
     Groupbox:Textbox({
         Name = "Config Name",
@@ -482,6 +483,7 @@ function SaveManager:ApplyToGroupbox(Groupbox)
             local Ok, ErrorMessage = self:Save(Name)
             if not Ok then Notify(ErrorMessage) return end
             RefreshList()
+            ConfigList:Set(Name)
             Notify("Saved config: " .. Name, 3)
         end,
     }):Button({
