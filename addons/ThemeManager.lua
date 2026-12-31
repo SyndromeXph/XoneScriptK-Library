@@ -12,7 +12,7 @@ local ThemeManager = {
     _Mounted = setmetatable({}, { __mode = "k" }),
     _UnloadBound = false,
     BuiltInThemes = {
-        Default = { 1, { Accent = "808080" } },
+        Default = { 1, { Accent = "AC8AFB" } },
         BBOT = { 2, { Accent = "7E48A3" } },
         Fatality = { 3, { Accent = "C50754" } },
         Jester = { 4, { Accent = "DB4467" } },
