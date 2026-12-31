@@ -337,14 +337,125 @@ function BuildDrawingLoader(Title, WindowSize, LogoSrc)
     return Loader
 end
 end
-function Library:RegisterAccentGradient(Gradient)
-	table.insert(self.AccentGradients, Gradient);
-	Gradient.Color = NewColorSequence({
-		NewColorSequenceKeypoint(0,   self.Accent);
-		NewColorSequenceKeypoint(0.5, LightenAccent(self.Accent));
-		NewColorSequenceKeypoint(1,   self.Accent);
-	});
-end;
+-- XoneScriptK / Mono Flow 1.0
+-- Gradients tint a white host. At white, lighten-only ramps are invisible, so
+-- use a dark shoulder and a white peak. Both ends match across the wrap.
+local function accentRamp(c,still)
+    if still then
+        return NewColorSequence({NewColorSequenceKeypoint(0,c),NewColorSequenceKeypoint(1,c)})
+    end
+    local base=c:Lerp(Color3.new(0,0,0),0.61)
+    local mid=c:Lerp(base,0.45)
+    local peak=LightenAccent(c)
+    return NewColorSequence({
+        NewColorSequenceKeypoint(0,base), NewColorSequenceKeypoint(0.25,base),
+        NewColorSequenceKeypoint(0.41,mid), NewColorSequenceKeypoint(0.5,peak),
+        NewColorSequenceKeypoint(0.59,mid), NewColorSequenceKeypoint(0.75,base),
+        NewColorSequenceKeypoint(1,base)
+    })
+end
+local phase,elapsed=0.20,0
+local function flowOffset() return Vector2.new(phase*1.5-0.75,0) end
+function Library:RegisterAccentGradient(g)
+    if table.find(self.AccentGradients,g) then return g end
+    table.insert(self.AccentGradients,g)
+    g.Color=accentRamp(self.Accent,self._ReduceAnimations)
+    g.Offset=flowOffset()
+    return g
+end
+function Library:_FlowLine(host)
+    host.BackgroundColor3=Color3.new(1,1,1)
+    return self:RegisterAccentGradient(self:CreateInstance('UIGradient',{Name='AccentFlow',Parent=host,Rotation=0}))
+end
+function Library:_RefreshFlow()
+    local colors=accentRamp(self.Accent,self._ReduceAnimations)
+    for _,g in ipairs(self.AccentGradients) do
+        if g.Parent then g.Color=colors; g.Offset=flowOffset() end
+    end
+end
+-- Each animated object has one owner. Cancel first, then install a fresh
+-- completion guard: late callbacks cannot hide a newly reopened window.
+local running={}
+function Library:_StopMotion(obj,finish)
+    local entry=running[obj]
+    if not entry then return end
+    running[obj]=nil
+    entry.link:Disconnect()
+    entry.tw:Cancel()
+    if finish and obj.Parent then
+        for k,v in pairs(entry.goal) do obj[k]=v end
+        if entry.done then entry.done() end
+    end
+end
+function Library:_Motion(obj,duration,goal,done)
+    self:_StopMotion(obj,false)
+    if self.Unloaded or not obj.Parent then return end
+    if self._ReduceAnimations or duration<=0 then
+        for k,v in pairs(goal) do obj[k]=v end
+        if done then done() end
+        return
+    end
+    local tw=self:Tween(obj,TweenInfo.new(duration,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),goal)
+    local e={tw=tw,goal=goal,done=done}
+    running[obj]=e
+    e.link=tw.Completed:Connect(function(state)
+        if running[obj]~=e then return end
+        running[obj]=nil
+        e.link:Disconnect()
+        if not self.Unloaded and state==Enum.PlaybackState.Completed and obj.Parent and done then done() end
+    end)
+    tw:Play()
+end
+local following={}
+function Library:_FollowFill(fill,ratio,instant)
+    if instant or self._ReduceAnimations or self.Unloaded then
+        following[fill]=nil
+        fill.Size=UDim2.new(ratio,-2*ratio,1,-2)
+    else
+        following[fill]=ratio
+    end
+end
+function Library:_FinishMotion(finish,root)
+    local targets={}
+    for obj in pairs(running) do
+        if not root or obj:IsDescendantOf(root) then table.insert(targets,obj) end
+    end
+    for _,obj in ipairs(targets) do self:_StopMotion(obj,finish) end
+    for fill,value in pairs(following) do
+        if not root or fill:IsDescendantOf(root) then
+            following[fill]=nil
+            if finish and fill.Parent then fill.Size=UDim2.new(value,-2*value,1,-2) end
+        end
+    end
+end
+-- One time-based driver for the entire library, including sliders in motion.
+local function stepMotion(dt)
+    if Library.Unloaded or Library._ReduceAnimations then return end
+    local rate=math.clamp(tonumber(Library.AnimationSpeed) or 1,0.05,4)
+    for fill,target in pairs(following) do
+        if not fill.Parent then following[fill]=nil
+        else
+            local current=fill.Size.X.Scale
+            local value=current+(target-current)*(1-math.exp(-dt*rate*21))
+            if math.abs(value-target)<0.001 or not Library:IsEffectivelyVisible(fill) then
+                value=target; following[fill]=nil
+            end
+            fill.Size=UDim2.new(value,-2*value,1,-2)
+        end
+    end
+    elapsed+=dt
+    if elapsed < (IsMobilePlatform and 1/30 or 1/60)-0.0001 then return end
+    phase=(phase+elapsed*rate/3.75)%1
+    elapsed=0
+    local offset=flowOffset()
+    local gradients=Library.AccentGradients
+    for i=#gradients,1,-1 do
+        local g=gradients[i]
+        local holder=g.Parent
+        if not holder then table.remove(gradients,i)
+        elseif holder.BackgroundTransparency<1 and Library:IsEffectivelyVisible(holder) then g.Offset=offset end
+    end
+end
 Library.Keybinds         = {};
 Library.KeybindListeners = {};
 Library.ShowToggleFrameInKeybinds = true;
@@ -375,22 +486,7 @@ function Library:OnKeybindChange(Fn)
 		if Index then table.remove(self.KeybindListeners, Index) end;
 	end;
 end;
-local AccentClock = 0;
-local LastOff = nil
-local gradientConnection=RunService.Heartbeat:Connect(function(Dt)
-    if Library._ReduceAnimations then return end
-    AccentClock = AccentClock + Dt * 0.4
-    local Off = (AccentClock % 2) - 1
-    if LastOff and math.abs(Off - LastOff) < 0.001 then return end
-    LastOff = Off
-    local OffsetV = Vector2.new(Off, 0)
-    for _, G in Library.AccentGradients do
-        if G and G.Parent then
-            G.Offset = OffsetV
-        end
-    end
-end)
-
+local gradientConnection=RunService.Heartbeat:Connect(stepMotion)
 table.insert(Library.Connections,gradientConnection)
 function Library:OnAccent(Fn)
 	if typeof(Fn) ~= "function" then return end;
@@ -405,15 +501,7 @@ function Library:SetAccent(C)
 			P.Inst[P.Prop] = C;
 		end;
 	end;
-	for _, G in self.AccentGradients do
-		if G and G.Parent then
-			G.Color = NewColorSequence({
-				NewColorSequenceKeypoint(0,   C);
-				NewColorSequenceKeypoint(0.5, LightenAccent(C));
-				NewColorSequenceKeypoint(1,   C);
-			});
-		end;
-	end;
+    self:_RefreshFlow()
 	for _, Fn in self.AccentCallbacks do
 		Fn(C);
 	end;
@@ -1525,6 +1613,9 @@ local function BuildSection(Host, SecOpts)
     local TopLine=Library:CreateInstance('Frame',{Parent=Sec,Name='TopLine',Position=UDim2.fromOffset(11,(topH-12)/2),
         Size=UDim2.fromOffset(3,12),BorderSizePixel=0,BackgroundColor3=Library.Accent})
     Library:RegisterAccent(TopLine)
+    local edge=Library:CreateInstance('Frame',{Name='FlowEdge',Parent=Sec,Position=UDim2.fromOffset(0,0),
+        Size=UDim2.new(1,0,0,1),BackgroundTransparency=0.14,BorderSizePixel=0,ZIndex=4})
+    Library:_FlowLine(edge)
     local SecTitle=Library:CreateInstance('TextLabel',{Name='Title',Parent=Sec,Position=UDim2.fromOffset(21,0),Size=UDim2.new(1,-53,0,topH),
         TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromHex('F5F5F5'),
         TextSize=12,Text=SecName,BackgroundTransparency=1})
@@ -1541,14 +1632,36 @@ local function BuildSection(Host, SecOpts)
         TextXAlignment=Enum.TextXAlignment.Right,ZIndex=5})
     Library:CreateInstance('UIPadding',{Parent=CollapseBtn,PaddingRight=UDim.new(0,12)})
     local Collapsed=false
+    local foldID=0
     function SecRef:SetCollapsed(b)
         b=not not b
         if Collapsed==b then return end
         Library:_DismissPopup()
-        Collapsed=b; CollapseBtn.Text=b and '+' or '−'; Body.Visible=not b
-        Sec.ClipsDescendants=b
-        Sec.AutomaticSize=b and Enum.AutomaticSize.None or Enum.AutomaticSize.Y
-        Sec.Size=UDim2.new(1,0,0,b and topH or 0)
+        foldID+=1
+        local mine=foldID
+        Collapsed=b; CollapseBtn.Text=b and '+' or '−'
+        Library:_StopMotion(Sec,false)
+        local function settle()
+            if mine~=foldID or not Sec.Parent then return end
+            Body.Visible=not b; Body.Interactable=not b
+            Sec.ClipsDescendants=b
+            Sec.Size=UDim2.new(1,0,0,b and topH or 0)
+            Sec.AutomaticSize=b and Enum.AutomaticSize.None or Enum.AutomaticSize.Y
+        end
+        if Library._ReduceAnimations or not Library:IsEffectivelyVisible(Sec) or Sec.AbsoluteSize.Y<=0 then
+            settle(); return
+        end
+        local start=math.max(topH,Sec.AbsoluteSize.Y/Library:_GetUIScaleOf(Sec))
+        Sec.AutomaticSize=Enum.AutomaticSize.None
+        Sec.Size=UDim2.new(1,0,0,start); Sec.ClipsDescendants=true
+        Body.Interactable=not b; Body.Visible=true
+        local function play()
+            if mine~=foldID or not Sec.Parent then return end
+            local target=b and topH or topH+Body.AbsoluteSize.Y/Library:_GetUIScaleOf(Body)
+            if math.abs(target-start)<0.5 or not Library:IsEffectivelyVisible(Sec) then settle(); return end
+            Library:_Motion(Sec,0.20,{Size=UDim2.new(1,0,0,target)},settle)
+        end
+        if b then play() else task.defer(play) end
     end
     function SecRef:IsCollapsed() return Collapsed end
     function SecRef:ToggleCollapsed() self:SetCollapsed(not Collapsed) end
@@ -1643,7 +1756,7 @@ local function BuildSection(Host, SecOpts)
 				BorderSizePixel        = 0;
 				ZIndex                 = 2;
 			});
-			Library:RegisterAccent(Line, "BackgroundColor3");
+            Library:_FlowLine(Line)
 			local PageBody = Library:CreateInstance("CanvasGroup", {
 				Name                   = "Page_" .. Name;
 				Parent                 = Pages;
@@ -1772,18 +1885,21 @@ local function BuildSection(Host, SecOpts)
 	end
 	-- Popups live on the ScreenGui, outside the window's UIScale.
 	local function Flyout(row,anchor,popup,scroll,count,limit,right,refresh)
-		local opened,follow,outside,tween
-		local function close()
-			if not opened then return end
-			opened=false
-			Library:_DropPopup(popup)
-			if Library._OpenDropdown==close then Library._OpenDropdown=nil end
-			if outside then outside:Disconnect(); outside=nil end
-			if follow then follow:Disconnect(); follow=nil end
-			if tween then tween:Cancel(); tween=nil end
-			popup.Visible=false
-			refresh(false)
-		end
+        local opened,follow,outside
+        local function close(immediate)
+            if not opened then return end
+            opened=false
+            Library:_DropPopup(popup)
+            if Library._OpenDropdown==close then Library._OpenDropdown=nil end
+            if outside then outside:Disconnect(); outside=nil end
+            if follow then follow:Disconnect(); follow=nil end
+            refresh(false)
+            if not popup.Parent then Library:_StopMotion(popup,false); return end
+            popup.Interactable=false
+            Library:_Motion(popup,immediate==true and 0 or 0.14,{GroupTransparency=1},function()
+                if not opened then popup.Visible=false end
+            end)
+        end
 		local function place()
 			if not opened then return end
 			if not Live(anchor) or not popup.Parent or count()==0 then close(); return end
@@ -1822,10 +1938,9 @@ local function BuildSection(Host, SecOpts)
 			if not opened then return end
 			scroll.CanvasPosition=Vector2.new(0,0)
 			refresh(true)
-			popup.GroupTransparency=1
-			popup.Visible=true
-			tween=Library:Tween(popup,TweenInfo.new(0.12),{GroupTransparency=0})
-			tween:Play()
+            if not popup.Visible then popup.GroupTransparency=1 end
+            popup.Visible=true; popup.Interactable=true
+            Library:_Motion(popup,0.16,{GroupTransparency=0})
 			follow=RunService.RenderStepped:Connect(place)
 			outside=UIS.InputBegan:Connect(function(i)
 				if i.KeyCode==KC.Escape then close(); return end
@@ -1837,8 +1952,8 @@ local function BuildSection(Host, SecOpts)
 			end)
 		end
 		row:GetPropertyChangedSignal('Visible'):Connect(function() if not row.Visible then close() end end)
-		row.Destroying:Connect(function() close(); popup:Destroy() end)
-		popup.Destroying:Connect(close)
+        row.Destroying:Connect(function() close(true); Library:_StopMotion(popup,false); popup:Destroy() end)
+        popup.Destroying:Connect(function() close(true); Library:_StopMotion(popup,false) end)
 		return toggle,close,place
 	end
 	local function WireKey(btn,display,readKey,writeKey,mode,setMode,state,setState,attached)
@@ -1882,7 +1997,7 @@ local function BuildSection(Host, SecOpts)
 			BackgroundColor3=Color3.fromHex('131313'),BorderSizePixel=0,ZIndex=51})
 		local buttons={}
 		local function paint()
-			for _,b in buttons do b.TextColor3=b.Text:lower()==mode() and Library.Accent or Color3.fromHex('FFFFFF') end
+			for _,b in buttons do b.TextColor3=b.Text:lower()==mode() and Library.Accent or Color3.fromHex('ADADAD') end
 		end
 		local menu,close=Flyout(btn,btn,popup,list,function() return #actions end,#actions,true,paint)
 		for j,text in actions do
@@ -2454,16 +2569,11 @@ BorderSizePixel  = 0;
 	local function Ratio()
 		return Max > Min and (Value - Min) / (Max - Min) or 0;
 	end;
-	local fillTween
+    local firstFill=true
     local function fill()
-        if fillTween then fillTween:Cancel(); fillTween=nil end
-        local t=Ratio()
-        local sz=UDim2.new(t,-2*t,1,-2)
-        if Library._ReduceAnimations or Library._ControlGesture or not Library:IsEffectivelyVisible(Track) then
-            Fill.Size=sz
-        else
-            fillTween=Library:Tween(Fill,TweenInfo.new(0.09),{Size=sz}); fillTween:Play()
-        end
+        local instant=firstFill or not Library:IsEffectivelyVisible(Track)
+        firstFill=false
+        Library:_FollowFill(Fill,Ratio(),instant)
     end
 	local function Render()
 		fill()
@@ -2664,13 +2774,12 @@ end;
 			if ProggyCleanFont then Lbl.FontFace = ProggyCleanFont end;
 			local ClickIn  = TweenInfo.new(0.1,  Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 			local ClickOut = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-			local function FlashBg()
-				Library:Tween(BInside, ClickIn, { BackgroundColor3 = Color3.fromHex("DDDDDD") }):Play();
-				task.delay(ClickIn.Time, function()
-					if Library.Unloaded or not Btn.Parent then return end
-					Library:Tween(BInside, ClickOut, { BackgroundColor3 = Color3.fromHex("FFFFFF") }):Play();
-				end);
-			end;
+            local function FlashBg()
+                if Library._ReduceAnimations then return end
+                Library:_Motion(BInside,0.085,{BackgroundColor3=Color3.fromHex('999999')},function()
+                    Library:_Motion(BInside,0.22,{BackgroundColor3=Color3.fromHex('FFFFFF')})
+                end)
+            end
 			if Confirm then
 				local Confirming = false;
 				local Token      = 0;
@@ -2687,7 +2796,7 @@ end;
 						Token = Token + 1;
 						local Mine = Token;
 						Lbl.Text = "Confirm?";
-						Library:Tween(Lbl, ClickIn, { TextColor3 = Library.Accent }):Play();
+						Library:Tween(Lbl, ClickIn, { TextColor3 = Library.Accent:Lerp(Color3.new(0,0,0),0.21) }):Play();
 						task.delay(3, function()
 							if Token == Mine and Btn.Parent and not Library.Unloaded then
 								Confirming = false;
@@ -2700,7 +2809,7 @@ end;
 			else
 				Tap(Btn,function()
 					FlashBg();
-					Library:Tween(Lbl, ClickIn, { TextColor3 = Library.Accent }):Play();
+					Library:Tween(Lbl, ClickIn, { TextColor3 = Library.Accent:Lerp(Color3.new(0,0,0),0.21) }):Play();
 					task.delay(ClickIn.Time, function()
 					if Library.Unloaded or not Btn.Parent then return end
 						Library:Tween(Lbl, ClickOut, { TextColor3 = Color3.fromHex("FFFFFF") }):Play();
@@ -3186,7 +3295,7 @@ end;
 		local ModeOptionBtns = {};
 		local function RefreshModeOpts()
 			for N, B in ModeOptionBtns do
-				B.TextColor3 = (N == Mode) and Library.Accent or Color3.fromHex("FFFFFF");
+				B.TextColor3 = (N == Mode) and Library.Accent or Color3.fromHex("ADADAD");
 			end;
 		end;
 		Library:OnAccent(RefreshModeOpts);
@@ -3230,7 +3339,7 @@ end;
 				BorderSizePixel        = 0;
 				AutoButtonColor        = false;
 				Text                   = Name;
-				TextColor3             = (Name == Mode) and Library.Accent or Color3.fromHex("FFFFFF");
+				TextColor3             = (Name == Mode) and Library.Accent or Color3.fromHex("ADADAD");
 				TextSize               = 12;
 				TextXAlignment         = Enum.TextXAlignment.Left;
 				LayoutOrder            = Idx;
@@ -3599,6 +3708,7 @@ end;
 			token += 1;
 			local mine = token;
 			open, drag, movedTab = b, nil, false;
+            PickerHolder.Interactable=b
 			if b then
 				Library:_OwnPopup(PickerHolder, function() show(false) end);
 				PickerHolder.Visible = true;
@@ -3954,8 +4064,8 @@ end;
 		local function RefreshColors()
 			if not Popup.Parent then return end
 			for _, B in OptionButtons do
-				local Target = IsSelected(B.Text) and Library.Accent or Color3.fromHex("FFFFFF");
-				Library:Tween(B, OptColorInfo, { TextColor3 = Target }):Play();
+				local Target = IsSelected(B.Text) and Library.Accent or Color3.fromHex("ADADAD");
+				Library:Tween(B, OptColorInfo, { TextColor3 = Target; BackgroundColor3 = Color3.fromHex("303030"); BackgroundTransparency = IsSelected(B.Text) and 0 or 1 }):Play();
 			end;
 		end;
 		local function SetVal(V, Fire)
@@ -3986,7 +4096,7 @@ end;
 					BorderSizePixel        = 0;
 					AutoButtonColor        = false;
 					Text                   = tostring(Opt);
-					TextColor3             = IsSelected(Opt) and Library.Accent or Color3.fromHex("FFFFFF");
+					TextColor3             = IsSelected(Opt) and Library.Accent or Color3.fromHex("ADADAD");
 					TextSize               = 12;
 					TextXAlignment         = Enum.TextXAlignment.Left;
 					TextYAlignment         = Enum.TextYAlignment.Center;
@@ -4424,8 +4534,8 @@ end;
 		local OptColorInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 		local function RefreshColors()
 			for _, B in OptionButtons do
-				local Target = IsSelected(B.Text) and Library.Accent or Color3.fromHex("FFFFFF");
-				Library:Tween(B, OptColorInfo, { TextColor3 = Target }):Play();
+				local Target = IsSelected(B.Text) and Library.Accent or Color3.fromHex("ADADAD");
+				Library:Tween(B, OptColorInfo, { TextColor3 = Target; BackgroundColor3 = Color3.fromHex("303030"); BackgroundTransparency = IsSelected(B.Text) and 0 or 1 }):Play();
 			end;
 		end;
 		local function SetVal(V, Fire)
@@ -4454,7 +4564,7 @@ end;
 					BorderSizePixel        = 0;
 					AutoButtonColor        = false;
 					Text                   = tostring(Opt);
-					TextColor3             = IsSelected(Opt) and Library.Accent or Color3.fromHex("FFFFFF");
+					TextColor3             = IsSelected(Opt) and Library.Accent or Color3.fromHex("ADADAD");
 					TextSize               = 12;
 					TextXAlignment         = Enum.TextXAlignment.Left;
 					LayoutOrder            = I;
@@ -4512,7 +4622,7 @@ function Library:Window(Opts)
     local touch = IsMobilePlatform
     local function ui(class, parent, props)
         props.Parent = parent
-        if class=='TextLabel' or class=='TextButton' or class=='TextBox' or class=='Frame' or class=='ImageLabel' or class=='ScrollingFrame' then
+        if class=='TextLabel' or class=='TextButton' or class=='TextBox' or class=='Frame' or class=='CanvasGroup' or class=='ImageLabel' or class=='ScrollingFrame' then
             props.BorderSizePixel=0
             if not props.BackgroundColor3 then props.BackgroundTransparency=1 end
         end
@@ -4529,12 +4639,12 @@ function Library:Window(Opts)
     local Gui = ui('ScreenGui',(gethui and gethui()) or CoreGui,{
         Name='XoneScriptKTallWindow', IgnoreGuiInset=false, ResetOnSpawn=false, Enabled=true,
         ZIndexBehavior=Enum.ZIndexBehavior.Sibling,DisplayOrder=45})
-    local Outer = ui('Frame',Gui,{Name='Outer',AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+    local Outer = ui('CanvasGroup',Gui,{Name='Outer',GroupTransparency=0,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
         Size=box(730,516),Active=true,BackgroundColor3=rgb('0A0A0A')})
     stroke(Outer,rgb('000000'))
     local inner=ui('Frame',Outer,{Name='InnerOutline',Position=box(1,1),Size=rect(1,-2,1,-2),ZIndex=22})
     stroke(inner,rgb('545454'))
-    local edge=ui('Frame',Outer,{Name='ClassicTopLine',Position=box(1,1),Size=rect(1,-2,0,1),BackgroundColor3=rgb('FFFFFF'),ZIndex=23})
+    local edge=ui('Frame',Outer,{Name='ClassicTopLine',Position=box(1,1),Size=rect(1,-2,0,2),BackgroundColor3=rgb('FFFFFF'),ZIndex=23})
     Library:RegisterAccentGradient(Library:CreateInstance('UIGradient',{Parent=edge,Rotation=0}))
     local AnimScale = ui('UIScale',Outer,{Scale=1})
     local header = ui('Frame',Outer,{Name='Header',BackgroundColor3=rgb('141414'),ZIndex=20})
@@ -4880,29 +4990,57 @@ function Library:Window(Opts)
         local b=ui('TextButton',parent,{Name=name,Text='',BackgroundColor3=line,BackgroundTransparency=1,AutoButtonColor=false})
         local lbl=label(b,text,12)
         lbl.TextXAlignment=Enum.TextXAlignment.Center
-        local mark=ui('Frame',b,{Name='Selected',BackgroundColor3=Library.Accent,Size=rect(1,-18,0,2),Position=rect(0,9,1,-2),Visible=false})
-        Library:RegisterAccent(mark,'BackgroundColor3')
+        local mark=ui('Frame',b,{Name='Selected',BackgroundColor3=ink,BackgroundTransparency=1,
+            Size=rect(0,0,0,2),Position=rect(0.5,0,1,-2),AnchorPoint=Vector2.new(0.5,0),Visible=false})
+        Library:_FlowLine(mark)
         return b,lbl,mark
     end
-    local function paint(t,active)
+    local function paint(t,active,animate)
+        local key=(active and 2 or 0)+(t.Hover and 1 or 0)
+        if key==t._navKey and t._navAccent==Library.Accent then return end
+        local first=t._navKey==nil
+        local switching=(active~=t._paintedActive) or first
+        t._navKey,t._navAccent,t._paintedActive=key,Library.Accent,active
+        local dt=(not first and animate and Window.Visible and t.Button.Visible) and 0.18 or 0
         local col=active and Library.Accent or t.Hover and ink or muted
-        t.Label.TextColor3=active and (col.R+col.G+col.B<0.95 and ink or col) or col
-        if t.IconImage then t.IconImage.ImageColor3=col end
-        t.Button.BackgroundColor3=active and rgb('111111'):Lerp(Library.Accent,0.13) or line
-        t.Button.BackgroundTransparency=active and t.Tabs and 0 or t.Hover and 0.44 or 1
-        t.Mark.Visible=active and not t.Tabs
+        Library:_Motion(t.Label,dt,{TextColor3=active and (col.R+col.G+col.B<0.95 and ink or col) or col})
+        if t.IconImage then Library:_Motion(t.IconImage,dt,{ImageColor3=col}) end
+        Library:_Motion(t.Button,dt,{
+            BackgroundColor3=active and rgb('111111'):Lerp(Library.Accent,0.13) or line,
+            BackgroundTransparency=active and t.Tabs and 0 or t.Hover and 0.44 or 1
+        })
+        if switching then
+            local mark=t.Mark
+            if active then mark.Visible=true end
+            Library:_Motion(mark,dt,{
+                Size=active and rect(1,-18,0,2) or rect(0,0,0,2),
+                BackgroundTransparency=active and 0 or 1
+            },function() mark.Visible=active end)
+        end
     end
-    local function paintNav()
-        for _,p in ipairs(Window._Pages) do paint(p,p==Window._ActivePage) end
-        for _,t in ipairs(Window._Tabs) do paint(t,t.Active) end
+    local function paintNav(animated)
+        for _,p in ipairs(Window._Pages) do paint(p,p==Window._ActivePage,animated) end
+        for _,t in ipairs(Window._Tabs) do paint(t,t.Active,animated) end
     end
     local function wire(t,fn)
         t.Button.Activated:Connect(fn)
-        t.Button.MouseEnter:Connect(function() if not touch then t.Hover=true; paintNav() end end)
-        t.Button.MouseLeave:Connect(function() if t.Hover then t.Hover=false; paintNav() end end)
+        t.Button.MouseEnter:Connect(function() if not touch then t.Hover=true; paint(t,t==Window._ActivePage or t.Active==true,true) end end)
+        t.Button.MouseLeave:Connect(function() if t.Hover then t.Hover=false; paint(t,t==Window._ActivePage or t.Active==true,true) end end)
     end
     Window._RefreshPageButtons=paintNav
-    Library:OnAccent(function() if Gui.Parent then paintNav() end end)
+    Library:OnAccent(function() if Gui.Parent then paintNav(false) end end)
+    -- One opaque-to-clear curtain for the current page, not a second full-size
+    -- offscreen texture per tab. Hidden pages stop accepting input immediately.
+    local curtain=ui('Frame',Content,{Name='TabFade',BackgroundColor3=Outer.BackgroundColor3,
+        BackgroundTransparency=1,Visible=false,Active=false,Interactable=false,ZIndex=3})
+    local function enterTab(tab)
+        if not tab or not Window.Visible or Library._ReduceAnimations then return end
+        tab.Page.Position=tab._PageHome+box(0,8)
+        curtain.Size=tab.Page.Size; curtain.Position=tab._PageHome
+        curtain.BackgroundTransparency=0; curtain.Visible=true
+        Library:_Motion(tab.Page,0.22,{Position=tab._PageHome})
+        Library:_Motion(curtain,0.22,{BackgroundTransparency=1},function() curtain.Visible=false end)
+    end
     local function reveal(bar,list,vertical,w,h,itemW,itemH,selected)
         local extent=math.max(0,#list*((vertical and itemH or itemW)+4)-4)
         local length=vertical and h or w
@@ -4922,7 +5060,8 @@ function Library:Window(Opts)
         scroll=math.clamp(scroll,0,math.max(0,extent-length))
         bar.CanvasPosition=vertical and Vector2.new(0,scroll) or Vector2.new(scroll,0)
     end
-    local function layout()
+    local function layout(animated)
+        Library:_StopMotion(curtain,false); curtain.Visible=false
         local pages=Window._Pages
         local many=#pages>1
         local narrow=W<550
@@ -4973,11 +5112,12 @@ function Library:Window(Opts)
         Window._Layout={W=W,H=H,Scale=scale,PageW=pageW,PageH=pageH,Top=y,Left=x,Side=side,Stacked=Window.Compact,VerticalTabs=vertical}
         for _,t in ipairs(Window._Tabs) do
             t.Button.Visible=t.PageRef==Window._ActivePage
+            Library:_StopMotion(t.Page,false)
             t._PageHome=box(x,y); t.Page.Position=t._PageHome; t.Page.Size=box(pageW,pageH)
             t:_Reflow(Window.Compact)
         end
         empty.Visible=#tabs==0; empty.Position=box(x,y); empty.Size=box(pageW,pageH)
-        paintNav()
+        paintNav(animated==true)
     end
     Window._LayoutNow=layout
     Library.TabStyle=Library.TabStyle or 'Native'
@@ -4989,6 +5129,7 @@ function Library:Window(Opts)
     end
     local function selectTab(page,tab)
         if Window.ActiveTab==tab and Window._ActivePage==page and tab and tab.Active then return end
+        local previous=Window.ActiveTab
         Library:_DismissPopup(); Window:ClearSearch()
         if Library._CancelControlDrag then Library._CancelControlDrag() end
         Window._ActivePage=page; Window.ActiveTab=tab
@@ -4998,7 +5139,8 @@ function Library:Window(Opts)
             t.Active=on; t.Page.Visible=on; t.Hover=false
             if not on then t.Left.ScrollingEnabled=true; t.Right.ScrollingEnabled=true end
         end
-        layout()
+        layout(previous~=nil)
+        if previous and tab then enterTab(tab) end
         for _,obj in ipairs(Window._Satellites or {}) do
             if not obj.Destroyed and obj._RefreshBinding then obj:_RefreshBinding() end
         end
@@ -5126,10 +5268,10 @@ function Library:Window(Opts)
     end
     local minW,minH=math.max(268,tonumber(Opts.MinWidth) or 310),math.max(190,tonumber(Opts.MinHeight) or 236)
     local requested=Vector2.new(math.max(minW,tonumber(Opts.Width) or 730),math.max(minH,tonumber(Opts.Height) or 516))
-    local lastView,resize,opening
+    local lastView,resize
     local function refit()
         if not Gui.Parent then return end
-        if opening then opening:Cancel(); opening=nil end
+        Library:_StopMotion(AnimScale,false)
         local vp=Library:_View(Gui)
         local portrait=vp.Y>vp.X
         local wLimit,hLimit=math.max(1,vp.X-20),math.max(1,vp.Y-22)
@@ -5204,6 +5346,7 @@ function Library:Window(Opts)
     Library._UIScaleHooks=Library._UIScaleHooks or {}
     table.insert(Library._UIScaleHooks,refit)
     local function cleanup()
+        Library:_FinishMotion(false,Gui)
         if camLink then camLink:Disconnect(); camLink=nil end
         local idx=table.find(Library._UIScaleHooks,refit)
         if idx then table.remove(Library._UIScaleHooks,idx) end
@@ -5224,13 +5367,36 @@ function Library:Window(Opts)
             if tb and tb:IsDescendantOf(Gui) then tb:ReleaseFocus() end
         end
         local changed=self.Visible~=state
-        self.Visible=state; Gui.Enabled=state
-        if state and changed then
-            Library.CurrentlyOpen=self; refit()
-            if not Library._ReduceAnimations then
-                AnimScale.Scale=0.98*scale
-                opening=Library:Tween(AnimScale,TweenInfo.new(0.14,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Scale=scale})
-                opening:Play()
+        self.Visible=state
+        if changed then
+            local wasEnabled=Gui.Enabled
+            Library:_StopMotion(Outer,false)
+            Library:_StopMotion(AnimScale,false)
+            if state then
+                Library.CurrentlyOpen=self
+                local previousScale=AnimScale.Scale
+                refit()
+                if not wasEnabled then
+                    Outer.GroupTransparency=1
+                    AnimScale.Scale=0.965*scale
+                else
+                    AnimScale.Scale=previousScale
+                end
+                Gui.Enabled=true
+            end
+            Outer.Interactable=state
+            local function settle()
+                if self.Destroyed or not Gui.Parent or self.Visible~=state then return end
+                Gui.Enabled=state
+                Outer.GroupTransparency=state and 0 or 1
+                Library:_StopMotion(AnimScale,false)
+                AnimScale.Scale=scale
+            end
+            if not state and not wasEnabled then
+                settle()
+            else
+                Library:_Motion(AnimScale,state and 0.24 or 0.16,{Scale=state and scale or 0.965*scale})
+                Library:_Motion(Outer,state and 0.24 or 0.2,{GroupTransparency=state and 0 or 1},settle)
             end
         end
         if Library._SyncMobileMenuButton then Library:_SyncMobileMenuButton() end
@@ -5249,6 +5415,14 @@ function Library:Window(Opts)
     Library._Windows=Library._Windows or {}; table.insert(Library._Windows,Window)
     bindCamera()
     if Library._SyncMobileMenuButton then Library:_SyncMobileMenuButton() end
+    -- Wait for the first batch of tabs, and skip intro if already toggled.
+    task.defer(function()
+        if Window.Destroyed or Library.Unloaded or not Gui.Parent or not Window.Visible or Library._ReduceAnimations then return end
+        if running[Outer] or not Window.ActiveTab then return end
+        Outer.GroupTransparency=1; AnimScale.Scale=0.965*scale
+        Library:_Motion(AnimScale,0.24,{Scale=scale})
+        Library:_Motion(Outer,0.24,{GroupTransparency=0})
+    end)
     return Window
 end
 
@@ -6652,7 +6826,7 @@ ApplySettingsContents = function(self)
 		local LiteToggle = SecMenu:Toggle({
 			Name = "Lite Animations"; Flag = "MobileLiteAnim";
 			Default = Library._ReduceAnimations == true;
-			Tooltip = "Disables heavy animations; recommended on phones";
+            Tooltip = "Turn off for moving highlights and full transitions";
 			Callback = function(S) Library:SetReduceAnimations(S) end;
 		});
 		local MenuBtnToggle = nil;
@@ -7935,7 +8109,7 @@ function Library:Unload()
     if self.Unloaded then return end
     if getgenv().Library==self then getgenv().Library=nil end
      self:_DismissPopup(); self:Log("Unload requested");
-	self.Unloaded = true;
+    self.Unloaded=true; self:_FinishMotion(false); table.clear(self.AccentGradients)
 	for _, Fn in ipairs(self.UnloadCallbacks or {}) do
 		task.spawn(Fn);
 	end;
@@ -9249,7 +9423,9 @@ Library:Connection(UserInputService.InputBegan,function(Input,GameProc)
 	if Win then Win:Toggle() end;
 end);
 function Library:SetReduceAnimations(B)
-	Library._ReduceAnimations = B and true or false;
+    Library._ReduceAnimations = B and true or false
+    if Library._ReduceAnimations then Library:_FinishMotion(true) end
+    Library:_RefreshFlow()
 	for _, W in ipairs(Library._Windows or {}) do
 		if W.Gui and W.Gui.Parent and W.SetVisible then W:SetVisible(W.Visible == true) end;
 	end;
@@ -9550,8 +9726,7 @@ do
 	if IsMobilePlatform then
 		Library._UIScaleValue = ComputeAutoScale();
 		MobileUIScaleValue = Library._UIScaleValue;
-		Library:SetReduceAnimations(true);
-		Library.AnimationSpeed = math.max(tonumber(Library.AnimationSpeed) or 1, 1.5);
+        -- Full motion by default on touch, with the same Settings toggle as on PC.
 		CreateMobileMenuButton();
 		task.defer(ClampAllWindows);
 		task.delay(0.5, ClampAllWindows);
