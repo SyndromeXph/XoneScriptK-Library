@@ -1,30 +1,3 @@
--- XoneScriptK · Responsive UI Demo | Library and addons by Yuxingchen (MIT)
--- Optional: set getgenv().CoincideMobile to true / false before running; nil = auto.
---[[
-MIT License
-
-Copyright (c) 2026 Yuxingchen
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-]]
-local Library=(function()
 --[[
 __   __  _  __
 \ \ / / | |/ /
@@ -106,17 +79,17 @@ local Palette = {
 	Default = {
 		Top = Color3.fromHex("161616");
 		Bottom = Color3.fromHex("1E1E1E");
-		ContentTop = Color3.fromHex("13121B");
+		ContentTop = Color3.fromHex("0A0A0A");
 		ContentBottom = Color3.fromHex("171717");
 		FooterTop = Color3.fromHex("151515");
-		FooterBottom = Color3.fromHex("252231");
-		Outline = Color3.fromHex("000105");
-		InnerOutline = Color3.fromHex("252527");
-		TitleTop = Color3.fromHex("F3F4F8");
+		FooterBottom = Color3.fromHex("222222");
+		Outline = Color3.fromHex("000000");
+		InnerOutline = Color3.fromHex("292929");
+		TitleTop = Color3.fromHex("FFFFFF");
 		TitleBottom = Color3.fromHex("808080");
-		TabActive = Color3.fromHex("808080");
-		Accent = Color3.fromHex("AC8AFB");
-		TabInactive = Color3.fromHex("BFC4CC");
+		TabActive = Color3.fromHex("FFFFFF");
+		Accent = Color3.fromHex("FFFFFF");
+		TabInactive = Color3.fromHex("CCCCCC");
 	};
 };
 Library.Palette = Palette;
@@ -201,7 +174,7 @@ function BuildDrawingLoader(Title, WindowSize, LogoSrc)
     local WindowOutline = Drawing.new("Square")
     WindowOutline.Size = WindowSize
     WindowOutline.Thickness = 0
-    WindowOutline.Color = Color3.fromHex("#000005")
+    WindowOutline.Color = Color3.fromHex("#000000")
     WindowOutline.Visible = false
     WindowOutline.Filled = true
     WindowOutline.Position = Vector2.new(MiddleX, MiddleY)
@@ -210,7 +183,7 @@ function BuildDrawingLoader(Title, WindowSize, LogoSrc)
     WindowOutlineBorder.Size = Vector2.new(WindowOutline.Size.X - 2, WindowOutline.Size.Y - 2)
     WindowOutlineBorder.Position = Vector2.new(WindowOutline.Position.X + 1, WindowOutline.Position.Y + 1)
     WindowOutlineBorder.Thickness = 0
-    WindowOutlineBorder.Color = Color3.fromHex("#7885f5")
+    WindowOutlineBorder.Color = Color3.fromHex("#FFFFFF")
     WindowOutlineBorder.Visible = false
     WindowOutlineBorder.Filled = true
     table.insert(Drawings, WindowOutlineBorder)
@@ -251,21 +224,21 @@ function BuildDrawingLoader(Title, WindowSize, LogoSrc)
     table.insert(Drawings, SliderInline)
     local SliderOutline = Drawing.new("Square")
     SliderOutline.Size = Vector2.new(SliderInline.Size.X - 2, SliderInline.Size.Y - 2)
-    SliderOutline.Color = Color3.fromHex("#000005")
+    SliderOutline.Color = Color3.fromHex("#000000")
     SliderOutline.Transparency = 0.5
     SliderOutline.Thickness = 0
     SliderOutline.Visible = false
     SliderOutline.Filled = true
     table.insert(Drawings, SliderOutline)
     local SliderFrame = Drawing.new("Square")
-    SliderFrame.Color = Color3.fromHex("#7885f5")
+    SliderFrame.Color = Color3.fromHex("#FFFFFF")
     SliderFrame.Transparency = 0.75
     SliderFrame.Thickness = 0
     SliderFrame.Visible = false
     SliderFrame.Filled = true
     table.insert(Drawings, SliderFrame)
     local SliderTip = Drawing.new("Square")
-    SliderTip.Color = Color3.fromHex("#b9c1ff")
+    SliderTip.Color = Color3.fromHex("#E6E6E6")
     SliderTip.Transparency = 0.45
     SliderTip.Thickness = 0
     SliderTip.Visible = false
@@ -515,13 +488,16 @@ function Library:Connection(Signal, Callback)
 	table.insert(self.Connections, Conn);
 	return Conn;
 end;
+-- XoneScriptK | Classic type, square chrome and original mobile buttons (1)
+local ProggyCleanFont
 function Library:CreateInstance(ClassName, Properties)
 	local Inst = Instance.new(ClassName);
 	local props=Properties or {}
     for K,V in props do if K~='Parent' then Inst[K]=V end end
     if Inst:IsA('TextLabel') or Inst:IsA('TextBox') or Inst:IsA('TextButton') then
-        if not props.Font and not props.FontFace then Inst.Font=Enum.Font.Gotham end
-        if IsMobilePlatform and Inst.TextSize==12 then Inst.TextSize=13 end
+        if not props.Font and not props.FontFace then
+            if ProggyCleanFont then Inst.FontFace=ProggyCleanFont else Inst.Font=Enum.Font.Code end
+        end
     end
     if props.Parent then Inst.Parent=props.Parent end
 	return Inst;
@@ -655,12 +631,24 @@ function Library:RegisterFont(Name, Url, Weight, Style)
 	local Folder = self.Directory .. "/Fonts";
 	local TtfPath = Folder .. "/" .. Name .. ".ttf";
 	local DescPath = Folder .. "/" .. Name .. ".font";
-	if not isfile(TtfPath) then
-		writefile(TtfPath, game:HttpGet(Url));
-	end;
-	if isfile(DescPath) then
-		delfile(DescPath);
-	end;
+    local function valid(data)
+        if type(data)~='string' or #data<12 then return false end
+        local tag=data:sub(1,4)
+        return tag==string.char(0,1,0,0) or tag=='OTTO' or tag=='true' or tag=='ttcf'
+    end
+    local cached=isfile(TtfPath)
+    if cached and Name=='ProggyClean' and type(readfile)=='function' then
+        local ok,data=pcall(readfile,TtfPath)
+        cached=ok and valid(data)
+    end
+    if not cached then
+        local ok,data=pcall(function() return game:HttpGet(Url) end)
+        if Name=='ProggyClean' and not (ok and valid(data)) then
+            data=game:HttpGet('https://raw.githubusercontent.com/networph-private874612748471/curly-octo-memory/refs/heads/main/fs-tahoma-8px.ttf')
+            assert(valid(data),'Font download failed')
+        elseif not ok then error(data) end
+        writefile(TtfPath,data)
+    end
 	writefile(DescPath, HttpService:JSONEncode({
 		name = Name;
 		faces = {
@@ -696,11 +684,11 @@ function Library:_EnhanceColorPickerPopup(holder, bar, close)
 		Name = "Close"; Parent = holder; AnchorPoint = Vector2.new(1, 0);
 		Position = UDim2.new(1, -5, 0, 8); Size = UDim2.fromOffset(side, side);
 		BackgroundTransparency = 1; BorderSizePixel = 0; Text = "×";
-		TextSize = 20; TextColor3 = Color3.fromHex("AAA6BC"); ZIndex = 80;
+		TextSize = 20; TextColor3 = Color3.fromHex("B5B5B5"); ZIndex = 80;
 	});
 	btn.Activated:Connect(close);
 	btn.MouseEnter:Connect(function() btn.TextColor3 = Color3.fromHex("FFFFFF") end);
-	btn.MouseLeave:Connect(function() btn.TextColor3 = Color3.fromHex("AAA6BC") end);
+	btn.MouseLeave:Connect(function() btn.TextColor3 = Color3.fromHex("B5B5B5") end);
 end;
 -- InputObject.Position and AbsolutePosition both use CoreUISafeInsets coordinates.
 function Library:_Point(input)
@@ -880,7 +868,7 @@ function Library:AddContextMenu(Holder, Size, Offset, List, ActiveCallback)
 		BackgroundColor3 = Color3.fromHex("151515"); BorderSizePixel = 0;
 		Visible = false; GroupTransparency = 1; ClipsDescendants = true; ZIndex = 1000;
 	});
-	Library:CreateInstance("UIStroke", { Parent = Menu; Color = Color3.fromHex("454053"); Thickness = 1; });
+	Library:CreateInstance("UIStroke", { Parent = Menu; Color = Color3.fromHex("464646"); Thickness = 1; });
 	local Content = Library:CreateInstance("ScrollingFrame", {
 		Name = "Entries"; Parent = Menu; Size = UDim2.fromScale(1, 1); BorderSizePixel = 0;
 		BackgroundTransparency = 1; Active = true; ScrollingDirection = Enum.ScrollingDirection.Y;
@@ -1006,7 +994,7 @@ function Library:AddContextMenu(Holder, Size, Offset, List, ActiveCallback)
 			TextSize = 12; TextXAlignment = Enum.TextXAlignment.Left; Font = Enum.Font.Code; AutoButtonColor = false;
 		});
 		Library:CreateInstance("UIPadding", { Parent = Button; PaddingLeft = UDim.new(0, 8); PaddingRight = UDim.new(0, 8); });
-		Track(Button.MouseEnter, function() if not Disabled then Button.BackgroundColor3 = Color3.fromHex("252527") end end);
+		Track(Button.MouseEnter, function() if not Disabled then Button.BackgroundColor3 = Color3.fromHex("292929") end end);
 		Track(Button.MouseLeave, function() Button.BackgroundColor3 = Color3.fromHex("1C1C1C") end);
 		Track(Button.Activated, function(i)
 			if Disabled or not self.Active or Button:GetAttribute("CoincideLPFired") then return end;
@@ -1019,7 +1007,7 @@ function Library:AddContextMenu(Holder, Size, Offset, List, ActiveCallback)
 	function Table:AddLabel(Text)
 		local Label = Library:CreateInstance("TextLabel", {
 			Parent = Content; Size = UDim2.new(1, 0, 0, 20); BackgroundTransparency = 1;
-			Text = tostring(Text); TextColor3 = Color3.fromHex("AAA6BC"); TextSize = 12;
+			Text = tostring(Text); TextColor3 = Color3.fromHex("B5B5B5"); TextSize = 12;
 			TextXAlignment = Enum.TextXAlignment.Left; Font = Enum.Font.Code;
 		});
 		if self.Active then Menu.Size = ResolveSize(); UpdatePosition() end;
@@ -1029,7 +1017,7 @@ function Library:AddContextMenu(Holder, Size, Offset, List, ActiveCallback)
 		local Divider = Library:CreateInstance("Frame", { Parent = Content; Size = UDim2.new(1, 0, 0, 5); BackgroundTransparency = 1; });
 		Library:CreateInstance("Frame", {
 			Parent = Divider; AnchorPoint = Vector2.new(0, 0.5); Position = UDim2.fromScale(0, 0.5);
-			Size = UDim2.new(1, 0, 0, 1); BackgroundColor3 = Color3.fromHex("454053"); BorderSizePixel = 0;
+			Size = UDim2.new(1, 0, 0, 1); BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
 		});
 		if self.Active then Menu.Size = ResolveSize(); UpdatePosition() end;
 		return Divider;
@@ -1331,8 +1319,16 @@ function Library:AddGlowingV2(frame,color,transparency)
 		end;
 	end);
 end
-local ProggyCleanFont
-pcall(function() ProggyCleanFont=Font.fromEnum(Enum.Font.Gotham) end)
+do
+    -- The original file is fs Tahoma 8px Regular; ProggyClean is its cache alias.
+    local ok, face = pcall(function()
+        if type(getcustomasset)~="function" or type(writefile)~="function" or type(isfile)~="function" then return nil end
+        local Asset = Library:RegisterFont("ProggyClean", "https://github.com/networph-private874612748471/curly-octo-memory/raw/refs/heads/main/fs-tahoma-8px.ttf", 400, "normal");
+        if Asset and Asset~="" then return Font.new(Asset,Enum.FontWeight.Regular,Enum.FontStyle.Normal) end
+    end)
+    if ok and face then ProggyCleanFont=face end
+    getgenv().proggyfont=ProggyCleanFont
+end
 function Library:Tooltip(Inst, Text)
 	if not Inst or not Text or Text == "" then return end;
 	Inst:SetAttribute("SearchTooltip", tostring(Text));
@@ -1364,7 +1360,7 @@ function Library:Tooltip(Inst, Text)
 			Parent           = Frame;
 			Size             = UDim2.new(0, 0, 0, 0);
 			AutomaticSize    = Enum.AutomaticSize.XY;
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		self:CreateInstance("UIPadding", {
@@ -1375,7 +1371,7 @@ function Library:Tooltip(Inst, Text)
 			Parent           = Gray;
 			Size             = UDim2.new(0, 0, 0, 0);
 			AutomaticSize    = Enum.AutomaticSize.XY;
-			BackgroundColor3 = Color3.fromHex("15131F");
+			BackgroundColor3 = Color3.fromHex("111111");
 			BorderSizePixel  = 0;
 		});
 		self:CreateInstance("UIPadding", {
@@ -1524,16 +1520,14 @@ local function BuildSection(Host, SecOpts)
     local topH = IsMobilePlatform and 36 or 30
     local Sec=Library:CreateInstance('Frame',{
         Name='Section_'..SecName,Parent=Column,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,
-        BackgroundColor3=Color3.fromHex('1D1B29'),BorderSizePixel=0})
-    Library:CreateInstance('UICorner',{Parent=Sec,CornerRadius=UDim.new(0,7)})
-    Library:CreateInstance('UIStroke',{Parent=Sec,Thickness=1,Color=Color3.fromHex('343042')})
+        BackgroundColor3=Color3.fromHex('181818'),BorderSizePixel=0})
+    Library:CreateInstance('UIStroke',{Parent=Sec,Thickness=1,LineJoinMode=Enum.LineJoinMode.Miter,Color=Color3.fromHex('393939')})
     local TopLine=Library:CreateInstance('Frame',{Parent=Sec,Name='TopLine',Position=UDim2.fromOffset(11,(topH-12)/2),
         Size=UDim2.fromOffset(3,12),BorderSizePixel=0,BackgroundColor3=Library.Accent})
-    Library:CreateInstance('UICorner',{Parent=TopLine,CornerRadius=UDim.new(0,2)})
     Library:RegisterAccent(TopLine)
     local SecTitle=Library:CreateInstance('TextLabel',{Name='Title',Parent=Sec,Position=UDim2.fromOffset(21,0),Size=UDim2.new(1,-53,0,topH),
-        TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromHex('F2EFFF'),
-        Font=Enum.Font.GothamMedium,TextSize=14,Text=SecName,BackgroundTransparency=1})
+        TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=Color3.fromHex('F5F5F5'),
+        TextSize=12,Text=SecName,BackgroundTransparency=1})
     local Body=Library:CreateInstance('Frame',{Name='Body',Parent=Sec,Position=UDim2.fromOffset(11,topH),
         Size=UDim2.new(1,-22,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1})
     Library:CreateInstance('UIListLayout',{Parent=Body,FillDirection=Enum.FillDirection.Vertical,SortOrder=Enum.SortOrder.LayoutOrder,
@@ -1543,8 +1537,8 @@ local function BuildSection(Host, SecOpts)
     Library._SearchSectionRefs=Library._SearchSectionRefs or setmetatable({}, {__mode='k'})
     Library._SearchSectionRefs[Sec]=SecRef
     local CollapseBtn=Library:CreateInstance('TextButton',{Name='Collapse',Parent=Sec,Position=UDim2.fromOffset(0,0),
-        Size=UDim2.new(1,0,0,topH),Text='−',TextSize=16,TextColor3=Color3.fromHex('ACA7C3'),BackgroundTransparency=1,
-        TextXAlignment=Enum.TextXAlignment.Right,Font=Enum.Font.Gotham,ZIndex=5})
+        Size=UDim2.new(1,0,0,topH),Text='−',TextSize=16,TextColor3=Color3.fromHex('BDBDBD'),BackgroundTransparency=1,
+        TextXAlignment=Enum.TextXAlignment.Right,ZIndex=5})
     Library:CreateInstance('UIPadding',{Parent=CollapseBtn,PaddingRight=UDim.new(0,12)})
     local Collapsed=false
     function SecRef:SetCollapsed(b)
@@ -1561,7 +1555,7 @@ local function BuildSection(Host, SecOpts)
     SecRef.CollapseButton=CollapseBtn
     CollapseBtn.Activated:Connect(function() SecRef:ToggleCollapsed() end)
     CollapseBtn.MouseEnter:Connect(function() CollapseBtn.TextColor3=Library.Accent end)
-    CollapseBtn.MouseLeave:Connect(function() CollapseBtn.TextColor3=Color3.fromHex('ACA7C3') end)
+    CollapseBtn.MouseLeave:Connect(function() CollapseBtn.TextColor3=Color3.fromHex('BDBDBD') end)
     if SecOpts.Collapsed then SecRef:SetCollapsed(true) end
 
 	function SecRef:Tabbox(Opts)
@@ -1602,8 +1596,8 @@ local function BuildSection(Host, SecOpts)
             Library:_DismissPopup()
 			for _, T in ipairs(BoxRef._Tabs) do
 				local On = (T == TabObj);
-				T._Btn.TextColor3       = On and Color3.fromHex("FFFFFF") or Color3.fromHex("AAA6BC");
-				T._Btn.BackgroundColor3 = On and Color3.fromHex("2D2939") or Color3.fromHex("191724");
+				T._Btn.TextColor3       = On and Color3.fromHex("FFFFFF") or Color3.fromHex("B5B5B5");
+				T._Btn.BackgroundColor3 = On and Color3.fromHex("303030") or Color3.fromHex("141414");
 				Library:Tween(T._Line, TabSwitchInfo, { BackgroundTransparency = On and 0 or 1 }):Play();
 				if On then
 					T.Body.Visible = true;
@@ -1625,11 +1619,11 @@ local function BuildSection(Host, SecOpts)
 				Name                   = "Tab_" .. Name;
 				Parent                 = Strip;
 				Size                   = UDim2.new(1, 0, 1, 0);
-				BackgroundColor3       = Color3.fromHex("191724");
+				BackgroundColor3       = Color3.fromHex("141414");
 				BorderSizePixel        = 0;
 				AutoButtonColor        = false;
 				Text                   = Name; TextTruncate=Enum.TextTruncate.AtEnd;
-				TextColor3             = Color3.fromHex("AAA6BC");
+				TextColor3             = Color3.fromHex("B5B5B5");
 				TextSize               = 12;
 			});
 			if ProggyCleanFont then Btn.FontFace = ProggyCleanFont end;
@@ -1944,12 +1938,12 @@ function SecRef:Toggle(Opts)
 		local Risk = Opts.Risk and string.lower(tostring(Opts.Risk))
 			or (Opts.Risky and "risky") or (Opts.Warning and "warning") or nil;
 		local OnColor  = Color3.fromHex("FFFFFF");
-		local OffColor = Color3.fromHex("AAA6BC");
+		local OffColor = Color3.fromHex("B5B5B5");
 		if Risk == "risky" or Risk == "danger" or Risk == "red" then
-			OnColor  = Color3.fromHex("FF8585");
+			OnColor  = Color3.fromHex("D4D4D4");
 			OffColor = OnColor:Lerp(Color3.fromHex("4A4A4A"), 0.45);
 		elseif Risk == "warning" or Risk == "warn" or Risk == "yellow" then
-			OnColor  = Color3.fromHex("FFD27B");
+			OnColor  = Color3.fromHex("E6E6E6");
 			OffColor = OnColor:Lerp(Color3.fromHex("4A4A4A"), 0.45);
 		end;
 		local Row = Library:CreateInstance("TextButton", {
@@ -1975,7 +1969,7 @@ function SecRef:Toggle(Opts)
 			Parent           = Box;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		local BoxInside = Library:CreateInstance("Frame", {
@@ -1983,7 +1977,7 @@ function SecRef:Toggle(Opts)
 			Parent           = BoxGray;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("15131F");
+			BackgroundColor3 = Color3.fromHex("111111");
 			BorderSizePixel  = 0;
 		});
 		local Fill = Library:CreateInstance("Frame", {
@@ -1992,7 +1986,7 @@ function SecRef:Toggle(Opts)
 			AnchorPoint            = Vector2.new(0.5, 0.5);
 			Position               = UDim2.new(0.5, 0, 0.5, 0);
 			Size                   = UDim2.new(0, 0, 0, 0);
-			BackgroundColor3       = Color3.fromHex("3972EC");
+			BackgroundColor3       = Color3.fromHex("FFFFFF");
 			BackgroundTransparency = 1;
 			BorderSizePixel        = 0;
 		});
@@ -2088,7 +2082,7 @@ function SecRef:Toggle(Opts)
 				Parent           = KBtn;
 				Position         = UDim2.new(0, 1, 0, 1);
 				Size             = UDim2.new(1, -2, 1, -2);
-				BackgroundColor3 = Color3.fromHex("454053");
+				BackgroundColor3 = Color3.fromHex("464646");
 				BorderSizePixel  = 0;
 			});
 			local KInside = Library:CreateInstance("Frame", {
@@ -2228,14 +2222,14 @@ function SecRef:Toggle(Opts)
 				Size             = UDim2.fromOffset(SwW, SwH);
 				AutoButtonColor  = false;
 				Text             = "";
-				BackgroundColor3 = Color3.fromHex("000105");
+				BackgroundColor3 = Color3.fromHex("000000");
 				BorderSizePixel  = 0;
 			});
 			local SwInline = Library:CreateInstance("Frame", {
 				Parent           = Swatch;
 				Position         = UDim2.new(0, 1, 0, 1);
 				Size             = UDim2.new(1, -2, 1, -2);
-				BackgroundColor3 = Color3.fromHex("252527");
+				BackgroundColor3 = Color3.fromHex("292929");
 				BorderSizePixel  = 0;
 			});
 			local SwHandle = Library:CreateInstance("Frame", {
@@ -2336,10 +2330,10 @@ MultiLine              = false;
 TextEditable           = true;
 Active                 = true;
 ClipsDescendants       = true;
-BackgroundColor3       = Color3.fromHex("22252D");
+BackgroundColor3       = Color3.fromHex("242424");
 BackgroundTransparency = 1;
 BorderSizePixel        = 0;
-TextColor3             = Color3.fromHex("AAA6BC");
+TextColor3             = Color3.fromHex("B5B5B5");
 TextSize               = 12;
 TextXAlignment         = Enum.TextXAlignment.Right;
 TextYAlignment         = Enum.TextYAlignment.Center;
@@ -2380,7 +2374,7 @@ Parent                 = MinusBtn;
 Size                   = UDim2.new(1, 0, 1, 0);
 BackgroundTransparency = 1;
 Text                   = "−";
-TextColor3             = Color3.fromHex("AAA6BC");
+TextColor3             = Color3.fromHex("B5B5B5");
 TextSize               = 12;
 TextXAlignment         = Enum.TextXAlignment.Center;
 TextYAlignment         = Enum.TextYAlignment.Center;
@@ -2402,7 +2396,7 @@ Parent                 = PlusBtn;
 Size                   = UDim2.new(1, 0, 1, 0);
 BackgroundTransparency = 1;
 Text                   = "+";
-TextColor3             = Color3.fromHex("AAA6BC");
+TextColor3             = Color3.fromHex("B5B5B5");
 TextSize               = 12;
 TextXAlignment         = Enum.TextXAlignment.Center;
 TextYAlignment         = Enum.TextYAlignment.Center;
@@ -2426,14 +2420,14 @@ Text             = "";
 Parent           = Rail;
 Position         = UDim2.new(0, 1, 0, 1);
 Size             = UDim2.new(1, -2, 1, -2);
-BackgroundColor3 = Color3.fromHex("454053");
+BackgroundColor3 = Color3.fromHex("464646");
 BorderSizePixel  = 0;
 	});
 	local TrackInside = Library:CreateInstance("Frame", {
 Parent           = TrackGray;
 Position         = UDim2.new(0, 1, 0, 1);
 Size             = UDim2.new(1, -2, 1, -2);
-BackgroundColor3 = Color3.fromHex("15131F");
+BackgroundColor3 = Color3.fromHex("111111");
 BorderSizePixel  = 0;
 	});
 	local Fill = Library:CreateInstance("Frame", {
@@ -2441,7 +2435,7 @@ Name             = "Fill";
 Parent           = TrackInside;
 Position         = UDim2.new(0, 1, 0, 1);
 Size             = UDim2.new(0, 0, 1, -2);
-BackgroundColor3 = Color3.fromHex("3972EC");
+BackgroundColor3 = Color3.fromHex("FFFFFF");
 BorderSizePixel  = 0;
 	});
 	Library:RegisterAccent(Fill);
@@ -2636,7 +2630,7 @@ end;
 				Parent           = Btn;
 				Position         = UDim2.new(0, 1, 0, 1);
 				Size             = UDim2.new(1, -2, 1, -2);
-				BackgroundColor3 = Color3.fromHex("454053");
+				BackgroundColor3 = Color3.fromHex("464646");
 				BorderSizePixel  = 0;
 			});
 			local BInside = Library:CreateInstance("Frame", {
@@ -2773,7 +2767,7 @@ end;
 			Size             = UDim2.fromOffset(touch and 38 or 27, touch and 30 or 15);
 			AutoButtonColor  = false;
 			Text             = "";
-			BackgroundColor3 = Color3.fromHex("000105");
+			BackgroundColor3 = Color3.fromHex("000000");
 			BorderSizePixel  = 0;
 		});
 		local SwatchInline = Library:CreateInstance("Frame", {
@@ -2781,7 +2775,7 @@ end;
 			Parent           = Swatch;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("252527");
+			BackgroundColor3 = Color3.fromHex("292929");
 			BorderSizePixel  = 0;
 		});
 		local SwatchHandle = Library:CreateInstance("Frame", {
@@ -2838,7 +2832,7 @@ end;
 			Name              = title; Active = true;
 			Parent            = Host.Gui;
 			Size              = UDim2.fromOffset(W, Hgt);
-			BackgroundColor3  = Color3.fromHex("15131F");
+			BackgroundColor3  = Color3.fromHex("111111");
 			BorderSizePixel   = 0;
 			Visible           = false;
 			GroupTransparency = 1;
@@ -2862,7 +2856,7 @@ end;
 		});
 		local PickerInnerStroke = Library:CreateInstance("UIStroke", {
 			Parent          = PickerInner;
-			Color           = Color3.fromHex("454053");
+			Color           = Color3.fromHex("464646");
 			Thickness       = 1;
 			Transparency    = 1;
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
@@ -2900,15 +2894,15 @@ end;
 			ZIndex                 = 54;
 		});
 		local CpInactiveSeq = NewColorSequence({
-			NewColorSequenceKeypoint(0, Color3.fromHex("252231"));
-			NewColorSequenceKeypoint(1, Color3.fromHex("191724"));
+			NewColorSequenceKeypoint(0, Color3.fromHex("222222"));
+			NewColorSequenceKeypoint(1, Color3.fromHex("141414"));
 		});
 		local CpActiveSeq = NewColorSequence({
 			NewColorSequenceKeypoint(0, Color3.fromHex("161616"));
 			NewColorSequenceKeypoint(1, Color3.fromHex("151515"));
 		});
 		local CpAnimInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-		local CpInactiveA, CpInactiveB = Color3.fromHex("252231"), Color3.fromHex("191724");
+		local CpInactiveA, CpInactiveB = Color3.fromHex("222222"), Color3.fromHex("141414");
 		local CpActiveA,   CpActiveB   = Color3.fromHex("161616"), Color3.fromHex("151515");
 		local CpOutlineNames = { "TopBlack", "TopGray", "BottomBlack", "BottomGray", "LeftBlack", "LeftGray", "RightBlack", "RightGray" };
 		local ColorPage, AnimationsPanel;
@@ -2950,13 +2944,13 @@ end;
 				});
 			end;
 			local TopBlack    = MakePiece(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0),  UDim2.new(1, 0, 0, 1),  "000000", 4);
-			local TopGray     = MakePiece(Vector2.new(0, 0), UDim2.new(0, 1, 0, 1),  UDim2.new(1, -2, 0, 1), "454053", 4);
+			local TopGray     = MakePiece(Vector2.new(0, 0), UDim2.new(0, 1, 0, 1),  UDim2.new(1, -2, 0, 1), "464646", 4);
 			local BottomBlack = MakePiece(Vector2.new(0, 1), UDim2.new(0, 0, 1, 0),  UDim2.new(1, 0, 0, 1),  "000000", 4);
-			local BottomGray  = MakePiece(Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "454053", 4);
+			local BottomGray  = MakePiece(Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "464646", 4);
 			local LeftBlack   = MakePiece(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0),  UDim2.new(0, 1, 1, 0),  "000000", 3);
-			local LeftGray    = MakePiece(Vector2.new(0, 0), UDim2.new(0, 1, 0, 1),  UDim2.new(0, 1, 1, -2), "454053", 3);
+			local LeftGray    = MakePiece(Vector2.new(0, 0), UDim2.new(0, 1, 0, 1),  UDim2.new(0, 1, 1, -2), "464646", 3);
 			local RightBlack  = MakePiece(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0),  UDim2.new(0, 1, 1, 0),  "000000", 3);
-			local RightGray   = MakePiece(Vector2.new(1, 0), UDim2.new(1, -1, 0, 1), UDim2.new(0, 1, 1, -2), "454053", 3);
+			local RightGray   = MakePiece(Vector2.new(1, 0), UDim2.new(1, -1, 0, 1), UDim2.new(0, 1, 1, -2), "464646", 3);
 			local TopGradient = Library:CreateInstance("Frame", {
 				Parent                 = Bg;
 				AnchorPoint            = Vector2.new(0, 0);
@@ -3066,7 +3060,7 @@ end;
 			Parent            = MainBg;
 			Position          = UDim2.new(0, 0, 0, touch and 38 or 28);
 			Size              = UDim2.new(1, 0, 1, touch and -38 or -28);
-			BackgroundColor3  = Color3.fromHex("15131F");
+			BackgroundColor3  = Color3.fromHex("111111");
 			BorderSizePixel   = 0;
 			Visible           = false;
 			GroupTransparency = 1;
@@ -3103,7 +3097,7 @@ end;
 			Parent           = ModeBox;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		local ModeInside = Library:CreateInstance("Frame", {
@@ -3171,7 +3165,7 @@ end;
 			Parent           = ModePopup;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 			ZIndex           = 60;
 		});
@@ -3179,7 +3173,7 @@ end;
 			Parent           = ModePopupGray;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("15131F");
+			BackgroundColor3 = Color3.fromHex("111111");
 			BorderSizePixel  = 0;
 			ZIndex           = 61;
 		});
@@ -3266,7 +3260,7 @@ end;
 			Size                   = UDim2.new(0, 40, 0, 12);
 			BackgroundTransparency = 1;
 			Text                   = "50%";
-			TextColor3             = Color3.fromHex("AAA6BC");
+			TextColor3             = Color3.fromHex("B5B5B5");
 			TextSize               = 12;
 			TextXAlignment         = Enum.TextXAlignment.Right;
 		}); FontIt(SpeedVal);
@@ -3281,11 +3275,11 @@ end;
 		});
 		local SpGray = Library:CreateInstance("Frame", {
 			Parent = SpTrack; Position = UDim2.new(0, 1, 0, 1);
-			Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("454053"); BorderSizePixel = 0;
+			Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
 		});
 		local SpInside = Library:CreateInstance("Frame", {
 			Parent = SpGray; Position = UDim2.new(0, 1, 0, 1);
-			Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("15131F"); BorderSizePixel = 0;
+			Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("111111"); BorderSizePixel = 0;
 		});
 		local SpFill = Library:CreateInstance("Frame", {
 			Parent           = SpInside;
@@ -3327,7 +3321,7 @@ end;
 		});
 		Library:CreateInstance("UIStroke", {
 			Parent          = SatValArea;
-			Color           = Color3.fromHex("000105");
+			Color           = Color3.fromHex("000000");
 			Thickness       = 1;
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		});
@@ -3395,7 +3389,7 @@ end;
 		});
 		Library:CreateInstance("UIStroke", {
 			Parent          = HueArea;
-			Color           = Color3.fromHex("000105");
+			Color           = Color3.fromHex("000000");
 			Thickness       = 1;
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		});
@@ -3435,7 +3429,7 @@ end;
 		});
 		Library:CreateInstance("UIStroke", {
 			Parent          = AlphaArea;
-			Color           = Color3.fromHex("000105");
+			Color           = Color3.fromHex("000000");
 			Thickness       = 1;
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		});
@@ -3481,7 +3475,7 @@ end;
 				Parent           = Box;
 				Position         = UDim2.new(0, 1, 0, 1);
 				Size             = UDim2.new(1, -2, 1, -2);
-				BackgroundColor3 = Color3.fromHex("454053");
+				BackgroundColor3 = Color3.fromHex("464646");
 				BorderSizePixel  = 0;
 			});
 			local Inside = Library:CreateInstance("Frame", {
@@ -3507,7 +3501,7 @@ end;
 				BorderSizePixel        = 0;
 				ClearTextOnFocus       = false;
 				Text                   = "";
-				PlaceholderColor3      = Color3.fromHex("5E626B");
+				PlaceholderColor3      = Color3.fromHex("939393");
 				TextColor3             = Color3.fromHex("FFFFFF");
 				TextSize               = 12;
 				TextXAlignment         = Enum.TextXAlignment.Center;
@@ -3821,7 +3815,7 @@ end;
 			Parent           = Box;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		local BoxInside = Library:CreateInstance("Frame", {
@@ -3906,7 +3900,7 @@ end;
 			Parent           = Popup;
 			Position         = UDim2.new(0, 0, 0, 0);
 			Size             = UDim2.new(1, 0, 1, 0);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 			ZIndex           = 50;
 		});
@@ -3921,7 +3915,7 @@ end;
 			Parent                 = PopupGray;
 			Position               = UDim2.new(0, 0, 0, 0);
 			Size                   = UDim2.new(1, 0, 1, 0);
-			BackgroundColor3       = Color3.fromHex("15131F");
+			BackgroundColor3       = Color3.fromHex("111111");
 			BorderSizePixel        = 0;
 			CanvasSize             = UDim2.fromOffset(0, 0);
 			AutomaticCanvasSize    = Enum.AutomaticSize.None;
@@ -3988,7 +3982,7 @@ end;
 					Parent                 = PopupInside;
 					Size                   = UDim2.new(1, -PopupInside.ScrollBarThickness, 0, ItemH);
 					TextTruncate=Enum.TextTruncate.AtEnd;
-					BackgroundColor3       = Color3.fromHex("15131F");
+					BackgroundColor3       = Color3.fromHex("111111");
 					BorderSizePixel        = 0;
 					AutoButtonColor        = false;
 					Text                   = tostring(Opt);
@@ -4100,7 +4094,7 @@ end;
 			Parent           = Box;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		local BoxInside = Library:CreateInstance("Frame", {
@@ -4128,7 +4122,7 @@ end;
 			ClearTextOnFocus       = false;
 			Text                   = Default;
 			PlaceholderText        = Placeholder;
-			PlaceholderColor3      = Color3.fromHex("5E626B");
+			PlaceholderColor3      = Color3.fromHex("939393");
 			TextColor3             = Color3.fromHex("FFFFFF");
 			TextSize               = 12;
 			TextXAlignment         = Enum.TextXAlignment.Left;
@@ -4232,7 +4226,7 @@ end;
 			Parent           = Box;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		local BoxInside = Library:CreateInstance("Frame", {
@@ -4385,7 +4379,7 @@ end;
 		});
 		local BoxGray = Library:CreateInstance("Frame", {
 			Parent = Box; Position = UDim2.new(0, 1, 0, 1);
-			Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("454053"); BorderSizePixel = 0;
+			Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
 		});
 		local BoxInside = Library:CreateInstance("Frame", {
 			Parent = BoxGray; Position = UDim2.new(0, 1, 0, 1);
@@ -4526,28 +4520,29 @@ function Library:Window(Opts)
     end
     local rgb,box,rect = Color3.fromHex,UDim2.fromOffset,UDim2.new
     local full = UDim2.fromScale(1,1)
-    local ink,muted,line = rgb('F4F1FD'),rgb('B2AEC5'),rgb('343042')
-    local bold = Enum.Font.GothamMedium
-    local function round(obj,r) ui('UICorner',obj,{CornerRadius=UDim.new(0,r)}) end
-    local function stroke(obj,c) return ui('UIStroke',obj,{Color=c,Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border}) end
+    local ink,muted,line = rgb('FFFFFF'),rgb('B9B9B9'),rgb('393939')
+    local function stroke(obj,c) return ui('UIStroke',obj,{Color=c,Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border,LineJoinMode=Enum.LineJoinMode.Miter}) end
     local function label(p,str,sz)
-        return ui('TextLabel',p,{Name='Label',Text=str,TextSize=sz,Font=bold,TextColor3=ink,
+        return ui('TextLabel',p,{Name='Label',Text=str,TextSize=sz,TextColor3=ink,
             TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,Size=full})
     end
     local Gui = ui('ScreenGui',(gethui and gethui()) or CoreGui,{
         Name='XoneScriptKTallWindow', IgnoreGuiInset=false, ResetOnSpawn=false, Enabled=true,
         ZIndexBehavior=Enum.ZIndexBehavior.Sibling,DisplayOrder=45})
     local Outer = ui('Frame',Gui,{Name='Outer',AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
-        Size=box(730,516),Active=true,BackgroundColor3=rgb('13121B')})
-    round(Outer,10); stroke(Outer,rgb('393446'))
+        Size=box(730,516),Active=true,BackgroundColor3=rgb('0A0A0A')})
+    stroke(Outer,rgb('000000'))
+    local inner=ui('Frame',Outer,{Name='InnerOutline',Position=box(1,1),Size=rect(1,-2,1,-2),ZIndex=22})
+    stroke(inner,rgb('545454'))
+    local edge=ui('Frame',Outer,{Name='ClassicTopLine',Position=box(1,1),Size=rect(1,-2,0,1),BackgroundColor3=rgb('FFFFFF'),ZIndex=23})
+    Library:RegisterAccentGradient(Library:CreateInstance('UIGradient',{Parent=edge,Rotation=0}))
     local AnimScale = ui('UIScale',Outer,{Scale=1})
-    local header = ui('Frame',Outer,{Name='Header',BackgroundColor3=rgb('1B1926'),ZIndex=20})
-    round(header,10)
-    ui('Frame',header,{Size=rect(1,0,0,10),Position=rect(0,0,1,-10),BackgroundColor3=rgb('1B1926')})
+    local header = ui('Frame',Outer,{Name='Header',BackgroundColor3=rgb('141414'),ZIndex=20})
+    ui('Frame',header,{Size=rect(1,0,0,10),Position=rect(0,0,1,-10),BackgroundColor3=rgb('141414')})
     local TopLine = ui('Frame',header,{Name='TopLine',Size=rect(1,0,0,1),Position=rect(0,0,1,-1),BackgroundColor3=line})
     local drag = ui('Frame',header,{Name='DragArea',Active=true,ZIndex=2})
-    local title = label(drag,tostring(Opts.Title or Opts.Name or 'XoneScriptK'),16)
-    title.Name='Title'; title.Font=Enum.Font.GothamBold
+    local title = label(drag,tostring(Opts.Title or Opts.Name or 'XoneScriptK'),12)
+    title.Name='Title'
     local logo = Opts.Logo
     if logo==nil then logo=Opts.Icon end
     if logo==nil then logo=Library._CustomLogo end
@@ -4564,33 +4559,26 @@ function Library:Window(Opts)
     local Content=ui('Frame',Outer,{Name='Content'})
     local Window={Gui=Gui,Outer=Outer,Content=Content,TopLine=TopLine,Header=header,Visible=true,_Tabs={},_Pages={},_SearchMatches={}}
     local function action(name,txt)
-        local b=ui('TextButton',header,{Name=name,Text=txt,TextSize=17,TextColor3=muted,Font=bold,AutoButtonColor=false,ZIndex=4})
-        round(b,6)
+        local b=ui('TextButton',header,{Name=name,Text=txt,TextSize=17,TextColor3=muted,AutoButtonColor=false,ZIndex=4})
         b.MouseEnter:Connect(function() b.BackgroundColor3=line; b.BackgroundTransparency=0 end)
         b.MouseLeave:Connect(function() b.BackgroundTransparency=1 end)
         return b
     end
     local hide=action('Minimize','−')
     hide.Activated:Connect(function() Window:SetVisible(false) end)
-    local lock=action('Lock',Library.CantDragForced and 'Fix' or 'Move'); lock.TextSize=11; lock.Visible=touch
-    lock.Activated:Connect(function()
-        Library.CantDragForced=not Library.CantDragForced
-        lock.Text=Library.CantDragForced and 'Fix' or 'Move'
-        lock.TextColor3=Library.CantDragForced and Library.Accent or muted
-    end)
     local SearchRoot=ui('Frame',header,{Name='SearchRoot',Visible=Opts.DisableSearch~=true,ZIndex=8})
     local SearchResults=ui('ScrollingFrame',SearchRoot,{Name='Results',AnchorPoint=Vector2.new(1,0),Position=rect(1,0,1,6),
-        BackgroundColor3=rgb('191724'),CanvasSize=box(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,
+        BackgroundColor3=rgb('141414'),CanvasSize=box(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,
         ScrollBarImageColor3=Library.Accent,ScrollingDirection=Enum.ScrollingDirection.Y,ClipsDescendants=true,Active=true,Visible=false,ZIndex=100})
-    round(SearchResults,6); stroke(SearchResults,line)
+    stroke(SearchResults,line)
     ui('UIListLayout',SearchResults,{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,2)})
     ui('UIPadding',SearchResults,{PaddingTop=UDim.new(0,3),PaddingRight=UDim.new(0,4),PaddingBottom=UDim.new(0,3),PaddingLeft=UDim.new(0,3)})
     Library:RegisterAccent(SearchResults,'ScrollBarImageColor3')
-    local SearchInput=ui('TextBox',SearchRoot,{Name='Input',Size=full,BackgroundColor3=rgb('12111B'),Text='',
-        PlaceholderText=tostring(Opts.SearchPlaceholder or (touch and 'Search' or 'Search   ·   Ctrl+F')),Font=Enum.Font.Gotham,
-        TextColor3=ink,PlaceholderColor3=muted,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ClearTextOnFocus=false,ZIndex=101})
+    local SearchInput=ui('TextBox',SearchRoot,{Name='Input',Size=full,BackgroundColor3=rgb('090909'),Text='',
+        PlaceholderText=tostring(Opts.SearchPlaceholder or (touch and 'Search' or 'Search   ·   Ctrl+F')), 
+        TextColor3=ink,PlaceholderColor3=muted,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,ClearTextOnFocus=false,ZIndex=101})
     ui('UIPadding',SearchInput,{PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,6)})
-    round(SearchInput,6); local rim=stroke(SearchInput,line)
+    local rim=stroke(SearchInput,line)
     Window.SearchRoot,Window.SearchInput,Window.SearchResults=SearchRoot,SearchInput,SearchResults
     local W,H,scale,head=730,516,1,50
     local function bind(signal,fn)
@@ -4769,14 +4757,14 @@ function Library:Window(Opts)
 		if Count == 0 then
 			local Empty = Library:CreateInstance("TextLabel", {
 				Parent = SearchResults; Size = UDim2.new(1, 0, 0, 31); BackgroundTransparency = 1;
-				Text = "No results"; TextColor3 = Color3.fromHex("ADA7BD"); TextSize = 13; ZIndex = 101;
+				Text = "No results"; TextColor3 = Color3.fromHex("ADADAD"); TextSize = 13; ZIndex = 101;
 			});
 			if ProggyCleanFont then Empty.FontFace = ProggyCleanFont end;
 		else
 			for I = 1, Count do
 				local Entry = Entries[I];
 				local Button = Library:CreateInstance("TextButton", {
-					Parent = SearchResults; Size = UDim2.new(1, 0, 0, 37); BackgroundColor3 = Color3.fromHex("191724");
+					Parent = SearchResults; Size = UDim2.new(1, 0, 0, 37); BackgroundColor3 = Color3.fromHex("141414");
 					BorderSizePixel = 0; AutoButtonColor = false; Text = ""; LayoutOrder = I; ZIndex = 101;
 				});
 				local NameLabel = Library:CreateInstance("TextLabel", {
@@ -4786,12 +4774,12 @@ function Library:Window(Opts)
 				});
 				local PathLabel = Library:CreateInstance("TextLabel", {
 					Parent = Button; Position = UDim2.fromOffset(5, 17); Size = UDim2.new(1, -10, 0, 12);
-					BackgroundTransparency = 1; Text = Entry.Path; TextColor3 = Color3.fromHex("ADA7BD");
+					BackgroundTransparency = 1; Text = Entry.Path; TextColor3 = Color3.fromHex("ADADAD");
 					TextSize = 11; TextXAlignment = Enum.TextXAlignment.Left; TextTruncate = Enum.TextTruncate.AtEnd; ZIndex = 102;
 				});
 				if ProggyCleanFont then NameLabel.FontFace = ProggyCleanFont; PathLabel.FontFace = ProggyCleanFont end;
-				Button.MouseEnter:Connect(function() Button.BackgroundColor3 = Color3.fromHex("2D2939") end);
-				Button.MouseLeave:Connect(function() Button.BackgroundColor3 = Color3.fromHex("191724") end);
+				Button.MouseEnter:Connect(function() Button.BackgroundColor3 = Color3.fromHex("303030") end);
+				Button.MouseLeave:Connect(function() Button.BackgroundColor3 = Color3.fromHex("141414") end);
 				Button.Activated:Connect(function() self:RevealSearchResult(Entry) end);
 			end;
 		end;
@@ -4890,8 +4878,7 @@ function Library:Window(Opts)
     local empty=label(Content,'No tabs yet',14); empty.TextColor3=muted; empty.TextXAlignment=Enum.TextXAlignment.Center
     local function navButton(parent,name,text,isPage)
         local b=ui('TextButton',parent,{Name=name,Text='',BackgroundColor3=line,BackgroundTransparency=1,AutoButtonColor=false})
-        round(b,6)
-        local lbl=label(b,text,isPage and 13 or 14)
+        local lbl=label(b,text,12)
         lbl.TextXAlignment=Enum.TextXAlignment.Center
         local mark=ui('Frame',b,{Name='Selected',BackgroundColor3=Library.Accent,Size=rect(1,-18,0,2),Position=rect(0,9,1,-2),Visible=false})
         Library:RegisterAccent(mark,'BackgroundColor3')
@@ -4901,7 +4888,7 @@ function Library:Window(Opts)
         local col=active and Library.Accent or t.Hover and ink or muted
         t.Label.TextColor3=active and (col.R+col.G+col.B<0.95 and ink or col) or col
         if t.IconImage then t.IconImage.ImageColor3=col end
-        t.Button.BackgroundColor3=active and rgb('211D30'):Lerp(Library.Accent,0.13) or line
+        t.Button.BackgroundColor3=active and rgb('111111'):Lerp(Library.Accent,0.13) or line
         t.Button.BackgroundTransparency=active and t.Tabs and 0 or t.Hover and 0.44 or 1
         t.Mark.Visible=active and not t.Tabs
     end
@@ -4963,7 +4950,6 @@ function Library:Window(Opts)
                 local left=narrow and 3 or icon and (side>110 and 35 or 26) or 10
                 p.Label.Position=box(left,0); p.Label.Size=rect(1,-left-3,1,0)
                 p.Label.TextXAlignment=narrow and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-                p.Label.TextSize=(side==106 or narrow) and 12 or 13
                 if icon then icon.Position=rect(0,side>110 and 11 or 6,0.5,-7) end
             end
         end
@@ -5175,13 +5161,11 @@ function Library:Window(Opts)
         header.Size=rect(1,0,0,head)
         local bw=touch and 38 or 32
         hide.Position=rect(1,-bw-6,0.5,-bw/2); hide.Size=box(bw,bw)
-        lock.Position=rect(1,-bw*2-9,0.5,-bw/2); lock.Size=box(bw,bw)
-        local right=touch and 2*bw+14 or bw+15
+        local right=bw+15
         local searchW=SearchRoot.Visible and math.clamp(math.floor(W*0.32),72,205) or 0
         SearchRoot.Position=rect(1,-right-searchW,0.5,touch and -17 or -15)
         SearchRoot.Size=box(searchW,touch and 34 or 30)
         drag.Size=rect(1,-right-searchW-3,1,0)
-        title.TextSize=W<360 and 14 or 16
         layout()
     end
     Window._RefitScale=refit
@@ -5301,7 +5285,7 @@ function Library:KeybindList(Opts)
 		Parent   = Frame;
 		Rotation = 90;
 		Color    = NewColorSequence({
-			NewColorSequenceKeypoint(0, Color3.fromHex("252231"));
+			NewColorSequenceKeypoint(0, Color3.fromHex("222222"));
 			NewColorSequenceKeypoint(1, Color3.fromHex("141414"));
 		});
 	});
@@ -5328,11 +5312,11 @@ function Library:KeybindList(Opts)
 	});
 	Library:RegisterAccentGradient(self:CreateInstance("UIGradient", { Parent = TopLine; Rotation = 0 }));
 	Edge(Frame, Vector2.new(0, 1), UDim2.new(0, 0, 1, 0), UDim2.new(1, 0, 0, 1), "000000");
-	Edge(Frame, Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "454053");
+	Edge(Frame, Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "464646");
 	Edge(Frame, Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(0, 1, 1, 0), "000000");
-	Edge(Frame, Vector2.new(0, 0), UDim2.new(0, 1, 0, 2), UDim2.new(0, 1, 1, -3), "454053");
+	Edge(Frame, Vector2.new(0, 0), UDim2.new(0, 1, 0, 2), UDim2.new(0, 1, 1, -3), "464646");
 	Edge(Frame, Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "000000");
-	Edge(Frame, Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "454053");
+	Edge(Frame, Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "464646");
 	local Inner = self:CreateInstance("Frame", {
 		Name                   = "Inner";
 		Parent                 = Frame;
@@ -5382,12 +5366,12 @@ function Library:KeybindList(Opts)
 			BorderSizePixel        = 0;
 			AutoButtonColor        = false;
 			Text                   = Text;
-			TextColor3             = Color3.fromHex("AAA6BC");
+			TextColor3             = Color3.fromHex("B5B5B5");
 			TextSize               = 13;
 		});
 		if ProggyCleanFont then Btn.FontFace = ProggyCleanFont end;
 		Btn.MouseEnter:Connect(function() Btn.TextColor3 = Color3.fromHex("FFFFFF") end);
-		Btn.MouseLeave:Connect(function() Btn.TextColor3 = Color3.fromHex("AAA6BC") end);
+		Btn.MouseLeave:Connect(function() Btn.TextColor3 = Color3.fromHex("B5B5B5") end);
 		return Btn;
 	end;
 	local SettingsBtn = HeaderButton("Visibility", "...", IsMobilePlatform and -35 or -24);
@@ -5413,7 +5397,7 @@ function Library:KeybindList(Opts)
 		Size                   = UDim2.new(1, 0, 0, 14);
 		BackgroundTransparency = 1;
 		Text                   = tostring(Opts.EmptyText or "No keybinds");
-		TextColor3             = Color3.fromHex("686B73");
+		TextColor3             = Color3.fromHex("969696");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		Visible                = false;
@@ -5430,7 +5414,7 @@ function Library:KeybindList(Opts)
 		Visible          = false;
 		ZIndex           = 30;
 	});
-	self:CreateInstance("UIStroke", { Parent = SettingsFrame; Color = Color3.fromHex("454053"); Thickness = 1 });
+	self:CreateInstance("UIStroke", { Parent = SettingsFrame; Color = Color3.fromHex("464646"); Thickness = 1 });
 	local SettingsInner = self:CreateInstance("Frame", {
 		Parent                 = SettingsFrame;
 		Position               = UDim2.new(0, 8, 0, 5);
@@ -5457,7 +5441,7 @@ function Library:KeybindList(Opts)
 	local CloseSettings = self:CreateInstance("TextButton", {
 		Parent = SettingsHeader; AnchorPoint = Vector2.new(1, 0.5); Position = UDim2.new(1, 0, 0.5, 0);
 		Size = UDim2.fromOffset(IsMobilePlatform and 32 or 22,IsMobilePlatform and 32 or 22); BackgroundTransparency = 1; AutoButtonColor = false;
-		Text = "x"; TextColor3 = Color3.fromHex("AAA6BC"); TextSize = 13; ZIndex = 32;
+		Text = "x"; TextColor3 = Color3.fromHex("B5B5B5"); TextSize = 13; ZIndex = 32;
 	});
 	if ProggyCleanFont then CloseSettings.FontFace = ProggyCleanFont end;
 	local SettingsEntries = self:CreateInstance("Frame", {
@@ -5500,7 +5484,7 @@ function Library:KeybindList(Opts)
 			Size = UDim2.fromOffset(11, 11); BackgroundColor3 = Color3.fromHex("050505");
 			BorderSizePixel = 0; ZIndex = Z or 1;
 		});
-		self:CreateInstance("UIStroke", { Parent = Box; Color = Color3.fromHex("454053"); Thickness = 1 });
+		self:CreateInstance("UIStroke", { Parent = Box; Color = Color3.fromHex("464646"); Thickness = 1 });
 		local Fill = self:CreateInstance("Frame", {
 			Parent = Box; AnchorPoint = Vector2.new(0.5, 0.5); Position = UDim2.new(0.5, 0, 0.5, 0);
 			Size = Checked and UDim2.new(1, -4, 1, -4) or UDim2.fromOffset(0, 0);
@@ -5604,7 +5588,7 @@ function Library:KeybindList(Opts)
 				end;
 				Data.Row.LayoutOrder = I;
 				Data.Label.Text = string.format("[%s] %s (%s)", KeyName(Key), tostring(Entry.Name or "?"), ModeTitle(Mode));
-				Data.Label.TextColor3 = State and Color3.fromHex("FFFFFF") or Color3.fromHex("BFC4CC");
+				Data.Label.TextColor3 = State and Color3.fromHex("FFFFFF") or Color3.fromHex("CCCCCC");
 				Data.Label.TextTransparency = (State or Mode == "always") and 0 or 0.45;
 				if Data.Fill then
 					Data.Fill.Size = State and UDim2.new(1, -4, 1, -4) or UDim2.fromOffset(0, 0);
@@ -5770,7 +5754,7 @@ function Library:Watermark(Opts)
 	});
 	local Gray = self:CreateInstance("Frame", {
 		Name = "Gray"; Parent = Frame; Size = UDim2.new(0, 0, 1, 0);
-		AutomaticSize = Enum.AutomaticSize.X; BackgroundColor3 = Color3.fromHex("454053"); BorderSizePixel = 0;
+		AutomaticSize = Enum.AutomaticSize.X; BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
 	});
 	self:CreateInstance("UIPadding", {
 		Parent = Gray; PaddingLeft = UDim.new(0, 1); PaddingRight = UDim.new(0, 1);
@@ -5792,8 +5776,8 @@ function Library:Watermark(Opts)
 	});
 	self:CreateInstance("UIGradient", {
 		Parent = Inside; Rotation = 90; Color = NewColorSequence({
-			NewColorSequenceKeypoint(0, Color3.fromHex("252231"));
-			NewColorSequenceKeypoint(1, Color3.fromHex("191724"));
+			NewColorSequenceKeypoint(0, Color3.fromHex("222222"));
+			NewColorSequenceKeypoint(1, Color3.fromHex("141414"));
 		});
 	});
 	local InsidePadding = self:CreateInstance("UIPadding", {
@@ -6016,7 +6000,7 @@ function Library:Notify(Text, Time, Color)
         Parent           = Outer;
         Position         = UDim2.new(0, 1, 0, 1);
         Size             = UDim2.new(1, -2, 1, 0);
-        BackgroundColor3 = Color3.fromHex("454053");
+        BackgroundColor3 = Color3.fromHex("464646");
         BorderSizePixel  = 0;
     });
     self:CreateInstance("UIPadding", {
@@ -6177,7 +6161,7 @@ function Library:Playerlist(Opts)
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("454053");
+		Color           = Color3.fromHex("464646");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -6233,11 +6217,11 @@ function Library:Playerlist(Opts)
 		});
 	end;
 	ContentEdge(Vector2.new(0,0), UDim2.new(0,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(1,0), UDim2.new(1,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(0,1), UDim2.new(0,0,1,0),   UDim2.new(1,0,0,1),   "000000");
-	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "454053");
+	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "464646");
 	local SearchBox = self:CreateInstance("Frame", {
 		Parent           = Outer;
 		AnchorPoint      = Vector2.new(0, 1);
@@ -6250,7 +6234,7 @@ function Library:Playerlist(Opts)
 		Parent           = SearchBox;
 		Position         = UDim2.new(0, 1, 0, 1);
 		Size             = UDim2.new(1, -2, 1, -2);
-		BackgroundColor3 = Color3.fromHex("454053");
+		BackgroundColor3 = Color3.fromHex("464646");
 		BorderSizePixel  = 0;
 	});
 	local SearchBoxInside = self:CreateInstance("Frame", {
@@ -6277,7 +6261,7 @@ function Library:Playerlist(Opts)
 		ClearTextOnFocus  = false;
 		Text              = "";
 		PlaceholderText   = "Type here...";
-		PlaceholderColor3 = Color3.fromHex("5E626B");
+		PlaceholderColor3 = Color3.fromHex("939393");
 		TextColor3        = Color3.fromHex("FFFFFF");
 		TextSize          = 12;
 		TextXAlignment    = Enum.TextXAlignment.Left;
@@ -6365,8 +6349,8 @@ function Library:Playerlist(Opts)
 	end;
 	local function GetStateColor(Player, State)
 		if Player == LP then return Library.Accent end;
-		if State == "Friendly" then return Color3.fromRGB(0, 200, 0) end;
-		if State == "Priority" then return Color3.fromRGB(210, 0, 0) end;
+		if State == "Friendly" then return Color3.fromRGB(210, 210, 210) end;
+		if State == "Priority" then return Color3.fromRGB(255, 255, 255) end;
 		return Color3.fromHex("A0A0A0");
 	end;
 	local function GetStateText(Player, State)
@@ -6676,7 +6660,7 @@ ApplySettingsContents = function(self)
 			MenuBtnToggle = SecMenu:Toggle({
 				Name = "Floating Menu Button"; Flag = "MobileMenuBtn";
 				Default = Library._MobileMenuButtonEnabled ~= false;
-				Tooltip = "Show Open UI when minimized. Touch-only devices always keep a way back.";
+				Tooltip = "Shows the on-screen Toggle UI / Lock UI buttons";
 				Callback = function(S)
 					Library._MobileMenuButtonEnabled = S;
 					if S and Library.CreateMobileMenuButton then Library:CreateMobileMenuButton() end;
@@ -6862,7 +6846,7 @@ function Library:_BuildPreview(Parent, Opts)
 	});
 	local BoxGray = Library:CreateInstance("Frame", {
 		Parent = Container; Position = UDim2.new(0, 1, 0, 1);
-		Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("454053"); BorderSizePixel = 0;
+		Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
 	});
 	local BoxInside = Library:CreateInstance("Frame", {
 		Parent = BoxGray; Position = UDim2.new(0, 1, 0, 1);
@@ -7467,7 +7451,7 @@ function Library:PreviewWindow(Opts)
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("454053");
+		Color           = Color3.fromHex("464646");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -7589,10 +7573,10 @@ function Library:LogWindow(Opts)
 	local Height = tonumber(Opts.Height) or 200;
 	local LogColors = {
 		[0] = Color3.fromHex("A0A0A0");
-		[1] = Color3.fromHex("5B9BD5");
-		[2] = Color3.fromHex("E6A817");
-		[3] = Color3.fromHex("D94F4F");
-		[4] = Color3.fromHex("4EC94E");
+		[1] = Color3.fromHex("CDCDCD");
+		[2] = Color3.fromHex("E3E3E3");
+		[3] = Color3.fromHex("FFFFFF");
+		[4] = Color3.fromHex("DCDCDC");
 	};
 	local LogLabels = {
 		[0] = "OUTPUT";
@@ -7644,7 +7628,7 @@ function Library:LogWindow(Opts)
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("454053");
+		Color           = Color3.fromHex("464646");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -7699,11 +7683,11 @@ function Library:LogWindow(Opts)
 		});
 	end;
 	ContentEdge(Vector2.new(0,0), UDim2.new(0,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(1,0), UDim2.new(1,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(0,1), UDim2.new(0,0,1,0),   UDim2.new(1,0,0,1),   "000000");
-	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "454053");
+	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "464646");
 	local LogScroll = self:CreateInstance("ScrollingFrame", {
 		Parent               = Content;
 		Position             = UDim2.new(0, 2, 0, 2);
@@ -7743,7 +7727,7 @@ function Library:LogWindow(Opts)
 		Parent           = ClearBtn;
 		Position         = UDim2.new(0, 1, 0, 1);
 		Size             = UDim2.new(1, -2, 1, -2);
-		BackgroundColor3 = Color3.fromHex("454053");
+		BackgroundColor3 = Color3.fromHex("464646");
 		BorderSizePixel  = 0;
 	});
 	local ClearInside = self:CreateInstance("Frame", {
@@ -7797,7 +7781,7 @@ function Library:LogWindow(Opts)
 			BackgroundTransparency = 1;
 			RichText               = true;
 			Text                   = string.format(
-				'<font color="#5E626B">[%s]</font> <font color="%s">[%s]</font> <font color="%s">%s</font>',
+				'<font color="#939393">[%s]</font> <font color="%s">[%s]</font> <font color="%s">%s</font>',
 				TimeStr,
 				"#" .. Color:ToHex(),
 				Label,
@@ -8041,7 +8025,7 @@ local Outer = self:CreateInstance("Frame", {
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("454053");
+		Color           = Color3.fromHex("464646");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -8065,7 +8049,7 @@ local Outer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(1, -12, 0, 12);
 		BackgroundTransparency = 1;
 		Text                   = Title;
-		TextColor3             = Color3.fromHex("AAA6BC");
+		TextColor3             = Color3.fromHex("B5B5B5");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		TextYAlignment         = Enum.TextYAlignment.Center;
@@ -8099,11 +8083,11 @@ local Outer = self:CreateInstance("Frame", {
 		});
 	end;
 	ContentEdge(Vector2.new(0,0), UDim2.new(0,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(1,0), UDim2.new(1,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(0,1), UDim2.new(0,0,1,0),   UDim2.new(1,0,0,1),   "000000");
-	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "454053");
+	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "464646");
 	local StatusRow = self:CreateInstance("Frame", {
 		Name                   = "StatusRow";
 		Parent                 = Content;
@@ -8120,7 +8104,7 @@ local Outer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(0, 34, 1, 0);
 		BackgroundTransparency = 1;
 		Text                   = "Visor:";
-		TextColor3             = Color3.fromHex("BFC4CC");
+		TextColor3             = Color3.fromHex("CCCCCC");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		TextYAlignment         = Enum.TextYAlignment.Center;
@@ -8134,15 +8118,15 @@ local Outer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(1, -34, 1, 0);
 		BackgroundTransparency = 1;
 		Text                   = "Down";
-		TextColor3             = Color3.fromRGB(255, 65, 65);
+		TextColor3             = Color3.fromRGB(164, 164, 164);
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		TextYAlignment         = Enum.TextYAlignment.Center;
 	});
 	if ProggyCleanFont then StatusPart.FontFace = ProggyCleanFont end;
 	self:Draggable(Outer);
-	local UpColor   = Color3.fromRGB(70, 230, 90);
-	local DownColor = Color3.fromRGB(255, 65, 65);
+	local UpColor   = Color3.fromRGB(255, 255, 255);
+	local DownColor = Color3.fromRGB(164, 164, 164);
 	local CurrentState = nil;
 	local FlashInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 	local function UpdateStatus()
@@ -8308,7 +8292,7 @@ function Library:TargetUI(Opts)
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("454053");
+		Color           = Color3.fromHex("464646");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -8353,11 +8337,11 @@ function Library:TargetUI(Opts)
 		});
 	end;
 	ContentEdge(Vector2.new(0,0), UDim2.new(0,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(1,0), UDim2.new(1,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(0,1), UDim2.new(0,0,1,0),   UDim2.new(1,0,0,1),   "000000");
-	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "454053");
+	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "464646");
 	local AvatarSize = Height - 18;
 	local AvatarBox = self:CreateInstance("Frame", {
 		Name             = "AvatarBox";
@@ -8372,7 +8356,7 @@ function Library:TargetUI(Opts)
 		Parent           = AvatarBox;
 		Position         = UDim2.new(0, 1, 0, 1);
 		Size             = UDim2.new(1, -2, 1, -2);
-		BackgroundColor3 = Color3.fromHex("454053");
+		BackgroundColor3 = Color3.fromHex("464646");
 		BorderSizePixel  = 0;
 	});
 	local AvatarInside = self:CreateInstance("Frame", {
@@ -8452,7 +8436,7 @@ local NameContainer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(0.35, 0, 0, 14);
 		BackgroundTransparency = 1;
 		Text                   = "Not Visible";
-		TextColor3             = Color3.fromHex("AAA6BC");
+		TextColor3             = Color3.fromHex("B5B5B5");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Right;
 		TextYAlignment         = Enum.TextYAlignment.Center;
@@ -8465,7 +8449,7 @@ local NameContainer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(1, 0, 0, 13);
 		BackgroundTransparency = 1;
 		Text                   = "KDR: ";
-		TextColor3             = Color3.fromHex("AAA6BC");
+		TextColor3             = Color3.fromHex("B5B5B5");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		TextYAlignment         = Enum.TextYAlignment.Center;
@@ -8478,7 +8462,7 @@ local NameContainer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(1, 0, 0, 13);
 		BackgroundTransparency = 1;
 		Text                   = "Play Time: ";
-		TextColor3             = Color3.fromHex("AAA6BC");
+		TextColor3             = Color3.fromHex("B5B5B5");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		TextYAlignment         = Enum.TextYAlignment.Center;
@@ -8491,7 +8475,7 @@ local NameContainer = self:CreateInstance("Frame", {
 		Size                   = UDim2.new(1, 0, 0, 13);
 		BackgroundTransparency = 1;
 		Text                   = "100 / 100";
-		TextColor3             = Color3.fromHex("BFC4CC");
+		TextColor3             = Color3.fromHex("CCCCCC");
 		TextSize               = 12;
 		TextXAlignment         = Enum.TextXAlignment.Left;
 		TextYAlignment         = Enum.TextYAlignment.Center;
@@ -8510,14 +8494,14 @@ local NameContainer = self:CreateInstance("Frame", {
 		Parent           = HealthTrack;
 		Position         = UDim2.new(0, 1, 0, 1);
 		Size             = UDim2.new(1, -2, 1, -2);
-		BackgroundColor3 = Color3.fromHex("454053");
+		BackgroundColor3 = Color3.fromHex("464646");
 		BorderSizePixel  = 0;
 	});
 	local HealthInside = self:CreateInstance("Frame", {
 		Parent           = HealthGray;
 		Position         = UDim2.new(0, 1, 0, 1);
 		Size             = UDim2.new(1, -2, 1, -2);
-		BackgroundColor3 = Color3.fromHex("15131F");
+		BackgroundColor3 = Color3.fromHex("111111");
 		BorderSizePixel  = 0;
 	});
 	local HealthFill = self:CreateInstance("Frame", {
@@ -8525,11 +8509,11 @@ local NameContainer = self:CreateInstance("Frame", {
 		Parent           = HealthInside;
 		Position         = UDim2.new(0, 1, 0, 1);
 		Size             = UDim2.new(1, -2, 1, -2);
-		BackgroundColor3 = Color3.fromRGB(70, 230, 90);
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255);
 		BorderSizePixel  = 0;
 	});
-	local VisibleColor = Color3.fromRGB(70, 230, 90);
-	local HiddenColor  = Color3.fromRGB(255, 65, 65);
+	local VisibleColor = Color3.fromRGB(255, 255, 255);
+	local HiddenColor  = Color3.fromRGB(164, 164, 164);
 	local CurrentUserId = nil;
 	local LastHealthPct = 1;
 	local HealthCounterToken = 0;
@@ -8758,7 +8742,7 @@ function Library:InvViewer(Opts)
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("454053");
+		Color           = Color3.fromHex("464646");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -8862,11 +8846,11 @@ function Library:InvViewer(Opts)
 		});
 	end;
 	ContentEdge(Vector2.new(0,0), UDim2.new(0,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(0,0), UDim2.new(0,1,0,1),   UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(1,0), UDim2.new(1,0,0,0),   UDim2.new(0,1,1,0),   "000000");
-	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "454053");
+	ContentEdge(Vector2.new(1,0), UDim2.new(1,-1,0,1),  UDim2.new(0,1,1,-2),  "464646");
 	ContentEdge(Vector2.new(0,1), UDim2.new(0,0,1,0),   UDim2.new(1,0,0,1),   "000000");
-	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "454053");
+	ContentEdge(Vector2.new(0,1), UDim2.new(0,1,1,-1),  UDim2.new(1,-2,0,1),  "464646");
 	local Scroller = self:CreateInstance("ScrollingFrame", {
 		Name                   = "Scroller";
 		Parent                 = Content;
@@ -8929,7 +8913,7 @@ function Library:InvViewer(Opts)
 			Parent           = HeaderBox;
 			Position         = UDim2.new(0, 1, 0, 1);
 			Size             = UDim2.new(1, -2, 1, -2);
-			BackgroundColor3 = Color3.fromHex("454053");
+			BackgroundColor3 = Color3.fromHex("464646");
 			BorderSizePixel  = 0;
 		});
 		local HeaderInside = self:CreateInstance("Frame", {
@@ -8944,7 +8928,7 @@ function Library:InvViewer(Opts)
 			Parent   = HeaderInside;
 			Rotation = 90;
 			Color    = NewColorSequence({
-				NewColorSequenceKeypoint(0, Color3.fromHex("2D2939"));
+				NewColorSequenceKeypoint(0, Color3.fromHex("303030"));
 				NewColorSequenceKeypoint(1, Color3.fromHex("161616"));
 			});
 		});
@@ -9020,7 +9004,7 @@ function Library:InvViewer(Opts)
 			Size                   = UDim2.new(1, -10, 1, 0);
 			BackgroundTransparency = 1;
 			Text                   = ItemName;
-			TextColor3             = Color3.fromHex("C4C8D1");
+			TextColor3             = Color3.fromHex("CCCCCC");
 			TextSize               = 12;
 			TextXAlignment         = Enum.TextXAlignment.Left;
 			TextYAlignment         = Enum.TextYAlignment.Center;
@@ -9043,7 +9027,7 @@ function Library:InvViewer(Opts)
 			Size                   = UDim2.new(1, -10, 1, 0);
 			BackgroundTransparency = 1;
 			Text                   = "Empty";
-			TextColor3             = Color3.fromHex("4A4D55");
+			TextColor3             = Color3.fromHex("777777");
 			TextSize               = 12;
 			TextXAlignment         = Enum.TextXAlignment.Left;
 			TextYAlignment         = Enum.TextYAlignment.Center;
@@ -9066,7 +9050,7 @@ function Library:InvViewer(Opts)
 			Size                   = UDim2.new(1, -10, 1, 0);
 			BackgroundTransparency = 1;
 			Text                   = "Hidden other " .. Pct .. "% items";
-			TextColor3             = Color3.fromHex("6B6F78");
+			TextColor3             = Color3.fromHex("999999");
 			TextSize               = 11;
 			TextXAlignment         = Enum.TextXAlignment.Left;
 			TextYAlignment         = Enum.TextYAlignment.Center;
@@ -9403,12 +9387,13 @@ do
 		if not (Btn and Btn.Gui) then return end;
 		local Loading = (self._ActiveLoadingCount or 0) > 0;
 		local Ready = self.CurrentlyOpen ~= nil and not Loading and not self.Unloaded;
-        local closed=not (self.CurrentlyOpen and self.CurrentlyOpen.Visible)
         local k=self.MenuKeybind
-        local usable=typeof(k)=='EnumItem' and k.EnumType==Enum.KeyCode and k.Value~=0
-        Btn.Gui.Enabled=Ready and closed and (not usable or not UserInputService.KeyboardEnabled or (IsMobilePlatform and self._MobileMenuButtonEnabled~=false))
-        Btn.Lock.Visible=false
-	end;
+        local usable=typeof(k)=='EnumItem' and k.EnumType==Enum.KeyCode and k.Value~=0 and UserInputService.KeyboardEnabled
+        local rescue=not usable and self.CurrentlyOpen and not self.CurrentlyOpen.Visible
+        local show=IsMobilePlatform and self._MobileMenuButtonEnabled~=false
+        Btn.Gui.Enabled=Ready and (show or rescue==true)
+        Btn.Lock.Visible=show
+    end
 	local function CreateMobileMenuButton()
 		if Library.MobileMenuButton then return Library.MobileMenuButton end;
 		local BtnGui = OrigCreateInstance(Library, "ScreenGui", {
@@ -9426,7 +9411,7 @@ do
 				Name             = Text .. "Outer";
 				Parent           = BtnGui;
 				Position         = UDim2.new(0.008, 0, PosY, 0);
-				Size             = UDim2.new(0, 84, 0, 39);
+				Size             = UDim2.new(0, 77, 0, 30);
 				BackgroundColor3 = Color3.fromHex("1C1C1C");
 				BorderColor3     = Color3.new(0, 0, 0);
 				ZIndex           = 200;
@@ -9487,7 +9472,7 @@ do
 				}):Play();
 			end);
 		end;
-		local TogglePill, ToggleBtn, ToggleFace = CreatePill("Open UI", 0.28);
+		local TogglePill, ToggleBtn, ToggleFace = CreatePill("Toggle UI", 0.018);
 		local LockPill,   LockBtn,   LockFace   = CreatePill("Lock UI",   0.075);
 		Library:Draggable(TogglePill, ToggleBtn, true);
 		Library:Draggable(LockPill, LockBtn, true);
@@ -9501,7 +9486,14 @@ do
             Btn.Activated:Connect(function(i)
                 if blocked or (i and i.UserInputType==Enum.UserInputType.Touch and i~=pressed) then return end
                 if i and begin and (begin-i.Position).Magnitude>8 then return end
-                begin,pressed=nil,nil; OnTap()
+                begin,pressed=nil,nil
+                pcall(function()
+                    HapticService:SetMotor(Enum.UserInputType.Touch,Enum.VibrationMotor.Large,0.35)
+                    task.delay(0.06,function()
+                        pcall(function() HapticService:SetMotor(Enum.UserInputType.Touch,Enum.VibrationMotor.Large,0) end)
+                    end)
+                end)
+                OnTap()
             end)
             Library:BindLongPress(Btn,function() blocked=true; if Obj then Obj:Reset() end end,0.6)
         end
@@ -9524,16 +9516,29 @@ do
 			Library._MobileMenuButtonEnabled = false;
 			Library:_SyncMobileMenuButton();
 		end;
-		function Obj:Snap()
-			ClampFrameIntoViewport(TogglePill);
-			ClampFrameIntoViewport(LockPill);
-		end;
+        -- The original 0.018/0.075 anchors are <30 px apart on short landscape screens.
+        local function lockHome()
+            local height=Library:_View(BtnGui).Y
+            return UDim2.new(0.008,0,0.075,math.max(0,math.ceil(34-0.057*height)))
+        end
+        local lastLock=lockHome()
+        LockPill.Position=lastLock
+        function Obj:Snap()
+            if LockPill.Position==lastLock then
+                lastLock=lockHome()
+                LockPill.Position=lastLock
+            end
+            ClampFrameIntoViewport(TogglePill)
+            ClampFrameIntoViewport(LockPill)
+        end
+        Library:Connection(BtnGui:GetPropertyChangedSignal('AbsoluteSize'),function() Obj:Snap() end)
 		function Obj:Reset()
+            lastLock=lockHome()
 			Library:Tween(TogglePill, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0.008, 0, 0.28, 0);
+				Position = UDim2.new(0.008, 0, 0.018, 0);
 			}):Play();
 			Library:Tween(LockPill, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0.008, 0, 0.075, 0);
+				Position = lastLock;
 			}):Play();
 			Library:Notify("Menu buttons position reset", 1.5);
 		end;
@@ -9801,7 +9806,7 @@ do
 			Library:CreateInstance("Frame", {
 				Parent = Holder; AnchorPoint = Vector2.new(0, 0.5);
 				Position = UDim2.new(0, 0, 0.5, 0); Size = UDim2.new(1, 0, 0, 1);
-				BackgroundColor3 = Color3.fromHex("454053"); BorderSizePixel = 0;
+				BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
 			});
 		end;
 		Sec.AddSlider = function(self, Idx, Opts)
@@ -9970,7 +9975,7 @@ do
 				Parent = Holder; Size = UDim2.fromScale(1, 1); BackgroundColor3 = Color3.fromHex("151515");
 				BorderSizePixel = 0; ClipsDescendants = true;
 			});
-			Library:CreateInstance("UIStroke", { Parent = Box; Color = Color3.fromHex("252527"); Thickness = 1; });
+			Library:CreateInstance("UIStroke", { Parent = Box; Color = Color3.fromHex("292929"); Thickness = 1; });
 			Library:CreateInstance("UIPadding", {
 				Parent = Box; PaddingBottom = UDim.new(0, 4); PaddingLeft = UDim.new(0, 4);
 				PaddingRight = UDim.new(0, 4); PaddingTop = UDim.new(0, 4);
@@ -10163,7 +10168,7 @@ do
 				BackgroundTransparency = math.clamp(tonumber(Info.BackgroundTransparency) or 0, 0, 1);
 				BorderSizePixel = 0; ClipsDescendants = true;
 			});
-			local Stroke = Library:CreateInstance("UIStroke", { Parent = Box; Color = Color3.fromHex("252527"); Thickness = 1; });
+			local Stroke = Library:CreateInstance("UIStroke", { Parent = Box; Color = Color3.fromHex("292929"); Thickness = 1; });
 			Library:CreateInstance("UIPadding", {
 				Parent = Box; PaddingBottom = UDim.new(0, 4); PaddingLeft = UDim.new(0, 4);
 				PaddingRight = UDim.new(0, 4); PaddingTop = UDim.new(0, 4);
@@ -10408,1604 +10413,3 @@ function Library:CreateLoading(Opts)
 end;
 Library:Log("Initialized XoneScriptK UI Lib")
 return Library
-
-end)()
-local SaveManager=(function()
--- XoneScriptK SaveManager
-
-
-local HttpService = game:GetService("HttpService")
-
-local SaveManager = {
-    Library = nil,
-    Folder = "XoneScriptK",
-    SubFolder = "",
-    Ignore = {},
-    UseLoadingOrder = false,
-    LoadingOrder = { "Dropdown", "Slider", "Input", "ColorPicker", "KeyPicker", "Toggle" },
-    AutoloadConfig = nil,
-    AppliedToTab = false,
-    _Mounted = setmetatable({}, { __mode = "k" }),
-    _UnloadBound = false,
-}
-
-local function Trim(Value)
-    return tostring(Value or ""):match("^%s*(.-)%s*$")
-end
-
-local function IsEmpty(Value)
-    return typeof(Value) ~= "string" or Trim(Value) == ""
-end
-
-local function IsValidFolder(Path)
-    if typeof(Path) ~= "string" or Trim(Path) == "" or Path:find('[<>:"|%?%*%z]') then
-        return false
-    end
-    for Part in Path:gmatch("[^/\\]+") do
-        if Part == ".." then return false end
-    end
-    return true
-end
-
-local function IsValidName(Name, Reserved)
-    if IsEmpty(Name) or #Name > 100 or Name:find('[/\\<>:"|%?%*%z]') then
-        return false
-    end
-    Name = Trim(Name)
-    if Name == "." or Name == ".." then return false end
-    if Reserved and string.lower(Name) == string.lower(Reserved) then return false end
-    return true
-end
-
-local function NormalizeFolder(Path)
-    Path = Trim(Path):gsub("\\", "/"):gsub("/+", "/")
-    return Path:gsub("/$", "")
-end
-
-local function SplitPath(Path)
-    local Result, Current = {}, ""
-    for Part in Path:gmatch("[^/]+") do
-        Current = Current == "" and Part or Current .. "/" .. Part
-        table.insert(Result, Current)
-    end
-    return Result
-end
-
-local function SafeIsFolder(Path)
-    if type(isfolder) ~= "function" then return false end
-    local Ok, Result = pcall(isfolder, Path)
-    return Ok and Result == true
-end
-
-local function SafeIsFile(Path)
-    if type(isfile) ~= "function" then return false end
-    local Ok, Result = pcall(isfile, Path)
-    return Ok and Result == true
-end
-
-local function GetRootPath()
-    if not IsValidFolder(SaveManager.Folder) then return nil end
-    local Root = NormalizeFolder(SaveManager.Folder)
-    if not IsEmpty(SaveManager.SubFolder) then
-        Root = Root .. "/" .. NormalizeFolder(SaveManager.SubFolder)
-    end
-    return Root
-end
-
-local function GetSettingsPath()
-    local Root = GetRootPath()
-    return Root and (Root .. "/Configs") or nil
-end
-
-local function GetConfigPath(Name)
-    local Path = GetSettingsPath()
-    if not Path or not IsValidName(Name, "autoload") then return nil end
-    return Path .. "/" .. Trim(Name) .. ".json"
-end
-
-local function GetAutoloadPath()
-    local Path = GetRootPath()
-    return Path and (Path .. "/Autoload.txt") or nil
-end
-
-local function DoesConfigExist(Name)
-    local Path = GetConfigPath(Name)
-    return Path ~= nil and SafeIsFile(Path)
-end
-
-local function Notify(Text, Time)
-    if SaveManager.Library then
-        SaveManager.Library:Notify(tostring(Text), Time or 4)
-    end
-end
-
-local function CopyTable(Source)
-    local Result = {}
-    for Key, Value in pairs(Source or {}) do Result[Key] = Value end
-    return Result
-end
-
-local function EncodePosition(Position)
-    if typeof(Position) ~= "UDim2" then return nil end
-    return {
-        XS = Position.X.Scale, XO = Position.X.Offset,
-        YS = Position.Y.Scale, YO = Position.Y.Offset,
-    }
-end
-
-local function DecodePosition(Data)
-    if typeof(Data) ~= "table" then return nil end
-    local XS, XO = tonumber(Data.XS), tonumber(Data.XO)
-    local YS, YO = tonumber(Data.YS), tonumber(Data.YO)
-    if not (XS and XO and YS and YO) then return nil end
-    return UDim2.new(XS, XO, YS, YO)
-end
-
-local function CaptureKeybindMenu()
-    local Library = SaveManager.Library
-    local Menu = Library and Library.KeybindMenu
-    local Frame = Library and Library.KeybindFrame
-    if not Menu and not Frame then return nil end
-
-    local Hidden = {}
-    for Index, Option in pairs(Library.Options or {}) do
-        if Option.Type == "KeyPicker" and Option.GetMenuVisibility then
-            local Ok, Visible = pcall(Option.GetMenuVisibility, Option)
-            if Ok and Visible == false then Hidden[Index] = true end
-        end
-    end
-
-    return {
-        visible = Menu and Menu:GetVisible() or (Frame and Frame.Visible) or false,
-        position = Frame and EncodePosition(Frame.Position) or nil,
-        collapsed = Menu and (Menu.Collapsed == true or Menu._Collapsed == true) or false,
-        hidden = Hidden,
-    }
-end
-
-local function RestoreKeybindMenu(Data)
-    local Library = SaveManager.Library
-    local Menu = Library and Library.KeybindMenu
-    local Frame = Library and Library.KeybindFrame
-    if typeof(Data) ~= "table" or not (Menu or Frame) then return end
-
-    local Position = DecodePosition(Data.position)
-    if Position then
-        if Menu and Menu.SetPosition then Menu:SetPosition(Position)
-        elseif Frame then Frame.Position = Position end
-    end
-    if Menu then
-        if Menu.SetCollapsed then Menu:SetCollapsed(Data.collapsed == true) end
-        if Menu.SetVisible then Menu:SetVisible(Data.visible == true) end
-        if Menu.SetSettingsOpen then Menu:SetSettingsOpen(false) end
-    elseif Frame then
-        Frame.Visible = Data.visible == true
-    end
-
-    if typeof(Data.hidden) == "table" then
-        for Index, Option in pairs(Library.Options or {}) do
-            if Option.Type == "KeyPicker" and Option.SetMenuVisibility then
-                pcall(Option.SetMenuVisibility, Option, Data.hidden[Index] ~= true)
-            end
-        end
-    end
-end
-
-function SaveManager:SetLibrary(Library)
-    assert(typeof(Library) == "table", "A XoneScriptK library instance is required")
-    if self.Library ~= Library then
-        self._Mounted = setmetatable({}, { __mode = "k" })
-        self._UnloadBound = false
-    end
-    self.Library = Library
-    Library.Addons = Library.Addons or {}
-    Library.Addons.SaveManager = self
-    Library.ConfigSkipFlags = Library.ConfigSkipFlags or {}
-    Library.ConfigSkipFlags.__XoneScriptK = true
-    for _, Index in ipairs({ "ConfigName", "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_JSON" }) do
-        Library.ConfigSkipFlags[Index] = true
-    end
-
-    if not self._UnloadBound and Library.OnUnload then
-        self._UnloadBound = true
-        Library:OnUnload(function()
-            self._Mounted = setmetatable({}, { __mode = "k" })
-            self.AppliedToTab = false
-        end)
-    end
-    return self
-end
-
-function SaveManager:SetLoadingOrder(Enabled, Order)
-    self.UseLoadingOrder = Enabled == true
-    if typeof(Order) == "table" then self.LoadingOrder = Order end
-end
-
-function SaveManager:SetIgnoreIndexes(Indexes)
-    assert(typeof(Indexes) == "table", "Expected a table of option indexes")
-    for _, Index in ipairs(Indexes) do self.Ignore[Index] = true end
-end
-
-function SaveManager:IgnoreThemeSettings()
-    local Indexes = {
-        "Accent", "ThemeName", "ThemeManager_Accent", "ThemeManager_ThemeList",
-        "ThemeManager_CustomThemeList", "ThemeManager_CustomThemeName", "ThemeManager_ThemeJSON",
-        "BackgroundColor", "MainColor", "AccentColor", "OutlineColor", "FontColor",
-        "FontFace", "BackgroundImage",
-    }
-    self:SetIgnoreIndexes(Indexes)
-    if self.Library then
-        self.Library.ConfigSkipFlags = self.Library.ConfigSkipFlags or {}
-        for _, Index in ipairs(Indexes) do self.Library.ConfigSkipFlags[Index] = true end
-    end
-end
-
-function SaveManager:GetPaths()
-    local Path = GetSettingsPath()
-    return Path and SplitPath(Path) or {}
-end
-
-function SaveManager:BuildFolderTree(SkipWhenCreated)
-    local Paths = self:GetPaths()
-    if #Paths == 0 or type(makefolder) ~= "function" then return false end
-    if SkipWhenCreated and SafeIsFolder(Paths[1]) then return true end
-    for _, Path in ipairs(Paths) do
-        if not SafeIsFolder(Path) then
-            local Ok = pcall(makefolder, Path)
-            if not Ok then return false end
-        end
-    end
-    return true
-end
-
-function SaveManager:CheckFolderTree()
-    return self:BuildFolderTree(true)
-end
-
-function SaveManager:CheckSubFolder(CreateFolder)
-    local Root = GetRootPath()
-    if not Root or IsEmpty(self.SubFolder) then return false end
-    if CreateFolder then return self:BuildFolderTree() end
-    return SafeIsFolder(Root)
-end
-
-function SaveManager:SetFolder(Folder)
-    assert(IsValidFolder(Folder), "Invalid folder path")
-    self.Folder = NormalizeFolder(Folder)
-    self:BuildFolderTree()
-    return self
-end
-
-function SaveManager:SetSubFolder(SubFolder)
-    if IsEmpty(SubFolder) then
-        self.SubFolder = ""
-    else
-        assert(IsValidFolder(SubFolder), "Invalid subfolder path")
-        self.SubFolder = NormalizeFolder(SubFolder)
-    end
-    self:BuildFolderTree()
-    return self
-end
-
-function SaveManager:RefreshConfigList()
-    local Path = GetSettingsPath()
-    if not Path then return {} end
-    self:CheckFolderTree()
-    if type(listfiles) ~= "function" then return {} end
-
-    local Ok, Files = pcall(listfiles, Path)
-    if not Ok or typeof(Files) ~= "table" then return {} end
-    local Names = {}
-    for _, FilePath in ipairs(Files) do
-        local Name = tostring(FilePath):gsub("\\", "/"):match("([^/]+)%.json$")
-        if Name and string.lower(Name) ~= "autoload" then table.insert(Names, Name) end
-    end
-    table.sort(Names, function(A, B) return string.lower(A) < string.lower(B) end)
-    return Names
-end
-
-function SaveManager:SaveJSON(ConfigName)
-    assert(self.Library, "Call SaveManager:SetLibrary(Library) first")
-    local Ok, Values = pcall(self.Library.SerializeConfig, self.Library)
-    if not Ok or typeof(Values) ~= "table" then
-        return "", false, "Failed to serialize XoneScriptK options"
-    end
-
-    Values = CopyTable(Values)
-    for Index in pairs(self.Ignore) do Values[Index] = nil end
-    Values.__XoneScriptK = {
-        version = 1,
-        name = ConfigName or "",
-        timestamp = os.date("%Y-%m-%d %H:%M:%S"),
-        keybindMenu = CaptureKeybindMenu(),
-    }
-
-    local EncodedOk, Encoded = pcall(HttpService.JSONEncode, HttpService, Values)
-    if not EncodedOk then return "", false, "Failed to encode config data" end
-    return Encoded, true
-end
-
-function SaveManager:Save(ConfigName)
-    if not IsValidName(ConfigName, "autoload") then return false, "Invalid config name" end
-    ConfigName = Trim(ConfigName)
-    local Path = GetConfigPath(ConfigName)
-    if not Path then return false, "Invalid config path" end
-    if type(writefile) ~= "function" then return false, "writefile is unavailable" end
-    self:CheckFolderTree()
-
-    local Encoded, Ok, EncodeError = self:SaveJSON(ConfigName)
-    if not Ok then return false, EncodeError end
-    local WriteOk, WriteError = pcall(writefile, Path, Encoded)
-    if not WriteOk then return false, "Failed to write config: " .. tostring(WriteError) end
-    return true
-end
-
-local function ApplyValue(Library, Index, Value)
-    local Entry = Library.Options[Index]
-    if Entry and Entry.Load then
-        pcall(Entry.Load, Value)
-    elseif typeof(Value) == "table" and Value._t == "Color3" then
-        Library.Flags[Index] = Color3.fromHex(Value.v)
-    else
-        Library.Flags[Index] = Value
-    end
-end
-
-function SaveManager:LoadJSON(Content)
-    assert(self.Library, "Call SaveManager:SetLibrary(Library) first")
-    if IsEmpty(Content) then return false, "No JSON provided" end
-    local Ok, Decoded = pcall(HttpService.JSONDecode, HttpService, Content)
-    if not Ok or typeof(Decoded) ~= "table" then return false, "Failed to decode config data" end
-
-    local Values = typeof(Decoded.values) == "table" and Decoded.values or Decoded
-    local Metadata = Decoded.__XoneScriptK
-    Values = CopyTable(Values)
-    Values.__XoneScriptK = nil
-    for Index in pairs(self.Ignore) do Values[Index] = nil end
-
-    if self.UseLoadingOrder then
-        local Remaining = CopyTable(Values)
-        for _, TypeName in ipairs(self.LoadingOrder) do
-            for Index, Value in pairs(Values) do
-                local Entry = self.Library.Options[Index]
-                if Entry and Entry.Type == TypeName and not self.Library.ConfigSkipFlags[Index] then
-                    ApplyValue(self.Library, Index, Value)
-                    Remaining[Index] = nil
-                end
-            end
-        end
-        self.Library:ApplyConfig(Remaining)
-    else
-        self.Library:ApplyConfig(Values)
-    end
-
-    RestoreKeybindMenu(Metadata and Metadata.keybindMenu or Decoded.keybindMenu)
-    return true
-end
-
-function SaveManager:Load(ConfigName)
-    if IsEmpty(ConfigName) then return false, "No config selected" end
-    local Path = GetConfigPath(ConfigName)
-    if not Path or not SafeIsFile(Path) then return false, "Config file does not exist" end
-    if type(readfile) ~= "function" then return false, "readfile is unavailable" end
-    local Ok, Content = pcall(readfile, Path)
-    if not Ok then return false, "Failed to read config file" end
-    return self:LoadJSON(Content)
-end
-
-function SaveManager:Delete(ConfigName)
-    if IsEmpty(ConfigName) then return false, "No config selected" end
-    local Path = GetConfigPath(ConfigName)
-    if not Path or not SafeIsFile(Path) then return false, "Config file does not exist" end
-    if type(delfile) ~= "function" then return false, "delfile is unavailable" end
-    local Ok, ErrorMessage = pcall(delfile, Path)
-    if not Ok then return false, "Failed to delete config: " .. tostring(ErrorMessage) end
-    if ConfigName == self.AutoloadConfig then self:DeleteAutoLoadConfig() end
-    return true
-end
-
-function SaveManager:GetAutoloadConfig()
-    local Path = GetAutoloadPath()
-    if not Path then return "none", false, "Invalid path" end
-    if not SafeIsFile(Path) then return "none", false, "Autoload config is not set" end
-    if type(readfile) ~= "function" then return "none", false, "readfile is unavailable" end
-    local Ok, Name = pcall(readfile, Path)
-    if not Ok or typeof(Name) ~= "string" then return "none", false, "Failed to read autoload config" end
-    Name = Trim(Name)
-    if Name == "" then return "none", false, "Autoload config is not set" end
-    if not DoesConfigExist(Name) then return "none", false, "Config file not found" end
-    self.AutoloadConfig = Name
-    return Name, true
-end
-
-function SaveManager:SaveAutoloadConfig(ConfigName)
-    if IsEmpty(ConfigName) then return false, "No config selected" end
-    if not DoesConfigExist(ConfigName) then return false, "Config does not exist" end
-    local Path = GetAutoloadPath()
-    if not Path or type(writefile) ~= "function" then return false, "writefile is unavailable" end
-    self:CheckFolderTree()
-    local Ok, ErrorMessage = pcall(writefile, Path, ConfigName)
-    if not Ok then return false, tostring(ErrorMessage) end
-    self.AutoloadConfig = ConfigName
-    return true
-end
-
-function SaveManager:LoadAutoloadConfig()
-    local Name, Ok, FetchError = self:GetAutoloadConfig()
-    if not Ok then
-        if FetchError ~= "Autoload config is not set" then Notify("Autoload: " .. tostring(FetchError)) end
-        return false, FetchError
-    end
-    local LoadOk, LoadError = self:Load(Name)
-    if not LoadOk then
-        Notify(string.format("Failed to autoload %q: %s", Name, tostring(LoadError)))
-        return false, LoadError
-    end
-    Notify(string.format("Auto-loaded config %q", Name), 3)
-    return true
-end
-
-function SaveManager:DeleteAutoLoadConfig()
-    local Path = GetAutoloadPath()
-    if not Path then return false, "Invalid path" end
-    if not SafeIsFile(Path) then
-        self.AutoloadConfig = nil
-        return true
-    end
-    if type(delfile) ~= "function" then return false, "delfile is unavailable" end
-    local Ok, ErrorMessage = pcall(delfile, Path)
-    if not Ok then return false, tostring(ErrorMessage) end
-    self.AutoloadConfig = nil
-    return true
-end
-
-function SaveManager:ApplyToGroupbox(Groupbox)
-    assert(self.Library, "Call SaveManager:SetLibrary(Library) first")
-    assert(typeof(Groupbox) == "table" and Groupbox.List and Groupbox.Textbox, "A XoneScriptK groupbox is required")
-    if self._Mounted[Groupbox] then return Groupbox end
-    self._Mounted[Groupbox] = true
-
-    local function GetConfigNames()
-        local Names = self:RefreshConfigList()
-        if #Names == 0 then table.insert(Names, "default") end
-        return Names
-    end
-
-    local names = GetConfigNames()
-    local ConfigList = Groupbox:List({
-        Name = "Configs",
-        Options = names,
-        Default = names[1],
-        Height = self.Library.IsMobile and 124 or 98,
-    })
-    Groupbox:Textbox({
-        Name = "Config Name",
-        Flag = "ConfigName",
-        Placeholder = "name...",
-    })
-
-    local function RefreshList()
-        ConfigList:SetOptions(GetConfigNames())
-    end
-
-    Groupbox:Button({
-        Name = "Save",
-        Callback = function()
-            local Name = Trim(self.Library.Flags.ConfigName)
-            if Name == "" then Notify("Enter a config name first", 3) return end
-            local Ok, ErrorMessage = self:Save(Name)
-            if not Ok then Notify(ErrorMessage) return end
-            RefreshList()
-            ConfigList:Set(Name)
-            Notify("Saved config: " .. Name, 3)
-        end,
-    }):Button({
-        Name = "Load",
-        Callback = function()
-            local Name = ConfigList:Get()
-            local Ok, ErrorMessage = self:Load(Name)
-            Notify(Ok and ("Loaded: " .. Name) or ErrorMessage, 3)
-        end,
-    })
-
-    Groupbox:Button({
-        Name = "Delete",
-        Confirm = true,
-        Callback = function()
-            local Name = ConfigList:Get()
-            local Ok, ErrorMessage = self:Delete(Name)
-            if not Ok then Notify(ErrorMessage) return end
-            RefreshList()
-            Notify("Deleted: " .. Name, 3)
-        end,
-    }):Button({
-        Name = "Refresh",
-        Callback = function()
-            RefreshList()
-            Notify("Refreshed configs", 2)
-        end,
-    })
-
-    Groupbox:Button({
-        Name = "Set As Auto Load",
-        Callback = function()
-            local Name = ConfigList:Get()
-            local Ok, ErrorMessage = self:SaveAutoloadConfig(Name)
-            Notify(Ok and ("Auto-load: " .. Name) or ErrorMessage, 3)
-        end,
-    })
-    Groupbox:Button({
-        Name = "Remove Auto Load",
-        Confirm = true,
-        Callback = function()
-            local Ok, ErrorMessage = self:DeleteAutoLoadConfig()
-            Notify(Ok and "Auto-load cleared" or ErrorMessage, 3)
-        end,
-    })
-    self:SetIgnoreIndexes({ "ConfigName", "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_JSON" })
-    self:GetAutoloadConfig()
-    return Groupbox
-end
-
-function SaveManager:BuildConfigSection(Tab, IconName)
-    assert(self.Library, "Call SaveManager:SetLibrary(Library) first")
-    assert(typeof(Tab) == "table" and Tab.AddGroupbox, "A XoneScriptK tab is required")
-    if self._Mounted[Tab] then return self._Mounted[Tab] end
-    local Groupbox = Tab:AddGroupbox({
-        Side = "Left", Name = "Configuration", IconName = IconName or "folder-cog",
-    })
-    self._Mounted[Tab] = Groupbox
-    self.AppliedToTab = true
-    return self:ApplyToGroupbox(Groupbox)
-end
-
-function SaveManager:ApplyToTab(Tab, IconName)
-    return self:BuildConfigSection(Tab, IconName)
-end
-
-if getgenv then getgenv().XoneScriptKSaveManager = SaveManager end
-SaveManager:BuildFolderTree()
-return SaveManager
-
-end)()
-local ThemeManager=(function()
--- XoneScriptK ThemeManager
-
-local HttpService = game:GetService("HttpService")
-
-local ThemeManager = {
-    Library = nil,
-    Folder = "XoneScriptK",
-    AppliedToTab = false,
-    DefaultThemeName = nil,
-    ContrastLabel = nil,
-    ContrastWasPoor = false,
-    _Mounted = setmetatable({}, { __mode = "k" }),
-    _UnloadBound = false,
-    BuiltInThemes = {
-        Default = { 1, { Accent = "AC8AFB" } },
-        BBOT = { 2, { Accent = "7E48A3" } },
-        Fatality = { 3, { Accent = "C50754" } },
-        Jester = { 4, { Accent = "DB4467" } },
-        Mint = { 5, { Accent = "3DB488" } },
-        ["Tokyo Night"] = { 6, { Accent = "6759B3" } },
-        Ubuntu = { 7, { Accent = "E2581E" } },
-        Quartz = { 8, { Accent = "426E87" } },
-        Nord = { 9, { Accent = "88C0D0" } },
-        Dracula = { 10, { Accent = "FF79C6" } },
-        Monokai = { 11, { Accent = "F92672" } },
-        Gruvbox = { 12, { Accent = "FB4934" } },
-        Solarized = { 13, { Accent = "CB4B16" } },
-        Catppuccin = { 14, { Accent = "F5C2E7" } },
-        ["One Dark"] = { 15, { Accent = "C678DD" } },
-        Cyberpunk = { 16, { Accent = "00FF9F" } },
-        ["Oceanic Next"] = { 17, { Accent = "6699CC" } },
-        Material = { 18, { Accent = "82AAFF" } },
-    },
-}
-
-local ContrastWarnThreshold = 4.5
-
-local function Trim(Value)
-    return tostring(Value or ""):match("^%s*(.-)%s*$")
-end
-
-local function IsEmpty(Value)
-    return typeof(Value) ~= "string" or Trim(Value) == ""
-end
-
-local function IsValidFolder(Path)
-    if typeof(Path) ~= "string" or Trim(Path) == "" or Path:find('[<>:"|%?%*%z]') then return false end
-    for Part in Path:gmatch("[^/\\]+") do
-        if Part == ".." then return false end
-    end
-    return true
-end
-
-local function IsValidName(Name)
-    if IsEmpty(Name) or #Name > 100 or Name:find('[/\\<>:"|%?%*%z]') then return false end
-    local Clean = Trim(Name)
-    return Clean ~= "." and Clean ~= ".." and string.lower(Clean) ~= "default"
-end
-
-local function NormalizeFolder(Path)
-    Path = Trim(Path):gsub("\\", "/"):gsub("/+", "/")
-    return Path:gsub("/$", "")
-end
-
-local function SplitPath(Path)
-    local Result, Current = {}, ""
-    for Part in Path:gmatch("[^/]+") do
-        Current = Current == "" and Part or Current .. "/" .. Part
-        table.insert(Result, Current)
-    end
-    return Result
-end
-
-local function SafeIsFolder(Path)
-    if type(isfolder) ~= "function" then return false end
-    local Ok, Result = pcall(isfolder, Path)
-    return Ok and Result == true
-end
-
-local function SafeIsFile(Path)
-    if type(isfile) ~= "function" then return false end
-    local Ok, Result = pcall(isfile, Path)
-    return Ok and Result == true
-end
-
-local function GetThemesPath()
-    if not IsValidFolder(ThemeManager.Folder) then return nil end
-    return NormalizeFolder(ThemeManager.Folder) .. "/Themes"
-end
-
-local function GetThemePath(Name)
-    local Path = GetThemesPath()
-    if not Path or not IsValidName(Name) then return nil end
-    return Path .. "/" .. Trim(Name) .. ".json"
-end
-
-local function GetDefaultPath()
-    local Path = GetThemesPath()
-    return Path and (Path .. "/default.txt") or nil
-end
-
-local function DoesThemeExist(Name, IncludeBuiltIn)
-    if IncludeBuiltIn and ThemeManager.BuiltInThemes[Name] then return true end
-    local Path = GetThemePath(Name)
-    return Path ~= nil and SafeIsFile(Path)
-end
-
-local function Notify(Text, Time)
-    if ThemeManager.Library then ThemeManager.Library:Notify(tostring(Text), Time or 4) end
-end
-
-local function ToHex(Color)
-    return typeof(Color) == "Color3" and Color:ToHex() or "808080"
-end
-
-local function ParseColor(Value)
-    if typeof(Value) == "Color3" then return Value end
-    if typeof(Value) ~= "string" then return nil end
-    local Ok, Color = pcall(Color3.fromHex, Value)
-    return Ok and Color or nil
-end
-
-local function Linearize(Channel)
-    if Channel <= 0.03928 then return Channel / 12.92 end
-    return ((Channel + 0.055) / 1.055) ^ 2.4
-end
-
-local function Luminance(Color)
-    return 0.2126 * Linearize(Color.R) + 0.7152 * Linearize(Color.G) + 0.0722 * Linearize(Color.B)
-end
-
-local function Contrast(A, B)
-    local LA, LB = Luminance(A), Luminance(B)
-    return (math.max(LA, LB) + 0.05) / (math.min(LA, LB) + 0.05)
-end
-
-function ThemeManager:SetLibrary(Library)
-    assert(typeof(Library) == "table" and Library.SetAccent, "A XoneScriptK library instance is required")
-    if self.Library ~= Library then
-        self._Mounted = setmetatable({}, { __mode = "k" })
-        self._UnloadBound = false
-        self.ContrastLabel = nil
-    end
-    self.Library = Library
-    Library.Addons = Library.Addons or {}
-    Library.Addons.ThemeManager = self
-    Library.ConfigSkipFlags = Library.ConfigSkipFlags or {}
-    for _, Index in ipairs({
-        "ThemeManager_Accent", "ThemeManager_ThemeList", "ThemeManager_CustomThemeList",
-        "ThemeManager_CustomThemeName", "ThemeManager_ThemeJSON",
-    }) do
-        Library.ConfigSkipFlags[Index] = true
-    end
-    if not self._UnloadBound and Library.OnUnload then
-        self._UnloadBound = true
-        Library:OnUnload(function()
-            self._Mounted = setmetatable({}, { __mode = "k" })
-            self.ContrastLabel = nil
-            self.AppliedToTab = false
-        end)
-    end
-    return self
-end
-
-function ThemeManager:GetPaths()
-    local Path = GetThemesPath()
-    return Path and SplitPath(Path) or {}
-end
-
-function ThemeManager:BuildFolderTree(SkipWhenCreated)
-    local Paths = self:GetPaths()
-    if #Paths == 0 or type(makefolder) ~= "function" then return false end
-    if SkipWhenCreated and SafeIsFolder(Paths[1]) then return true end
-    for _, Path in ipairs(Paths) do
-        if not SafeIsFolder(Path) then
-            local Ok = pcall(makefolder, Path)
-            if not Ok then return false end
-        end
-    end
-    return true
-end
-
-function ThemeManager:CheckFolderTree()
-    return self:BuildFolderTree(true)
-end
-
-function ThemeManager:SetFolder(Folder)
-    assert(IsValidFolder(Folder), "Invalid folder path")
-    self.Folder = NormalizeFolder(Folder)
-    self:BuildFolderTree()
-    return self
-end
-
-function ThemeManager:ReloadCustomThemes()
-    local Path = GetThemesPath()
-    if not Path or type(listfiles) ~= "function" then return {} end
-    self:CheckFolderTree()
-    local Ok, Files = pcall(listfiles, Path)
-    if not Ok or typeof(Files) ~= "table" then return {} end
-    local Names = {}
-    for _, FilePath in ipairs(Files) do
-        local Name = tostring(FilePath):gsub("\\", "/"):match("([^/]+)%.json$")
-        if Name then table.insert(Names, Name) end
-    end
-    table.sort(Names, function(A, B) return string.lower(A) < string.lower(B) end)
-    return Names
-end
-
-function ThemeManager:GetCustomTheme(Name)
-    if IsEmpty(Name) then return nil end
-    local Path = GetThemePath(Name)
-    if not Path or not SafeIsFile(Path) or type(readfile) ~= "function" then return nil end
-    local ReadOk, Content = pcall(readfile, Path)
-    if not ReadOk then return nil end
-    local DecodeOk, Data = pcall(HttpService.JSONDecode, HttpService, Content)
-    if not DecodeOk or typeof(Data) ~= "table" then return nil end
-    return Data
-end
-
-function ThemeManager:SaveJSON()
-    assert(self.Library, "Call ThemeManager:SetLibrary(Library) first")
-    local Ok, Encoded = pcall(HttpService.JSONEncode, HttpService, { Accent = ToHex(self.Library.Accent) })
-    if not Ok then return "", false, "Failed to encode theme data" end
-    return Encoded, true
-end
-
-function ThemeManager:SaveCustomTheme(Name)
-    if not IsValidName(Name) then return false, "Invalid or reserved theme name" end
-    Name = Trim(Name)
-    local Path = GetThemePath(Name)
-    if not Path or type(writefile) ~= "function" then return false, "writefile is unavailable" end
-    self:CheckFolderTree()
-    local Encoded, Ok, EncodeError = self:SaveJSON()
-    if not Ok then return false, EncodeError end
-    local WriteOk, WriteError = pcall(writefile, Path, Encoded)
-    if not WriteOk then return false, "Failed to write theme: " .. tostring(WriteError) end
-    return true
-end
-
-function ThemeManager:Delete(Name)
-    if IsEmpty(Name) then return false, "No theme selected" end
-    local Path = GetThemePath(Name)
-    if not Path or not SafeIsFile(Path) then return false, "Custom theme does not exist" end
-    if type(delfile) ~= "function" then return false, "delfile is unavailable" end
-    local Ok, ErrorMessage = pcall(delfile, Path)
-    if not Ok then return false, "Failed to delete theme: " .. tostring(ErrorMessage) end
-    if Name == self.DefaultThemeName then self:DeleteDefaultTheme() end
-    return true
-end
-
-function ThemeManager:GetDefaultTheme()
-    local Path = GetDefaultPath()
-    if not Path then return "none", false, "Invalid path" end
-    if not SafeIsFile(Path) then return "none", false, "Default theme is not set" end
-    if type(readfile) ~= "function" then return "none", false, "readfile is unavailable" end
-    local Ok, Name = pcall(readfile, Path)
-    if not Ok or typeof(Name) ~= "string" then return "none", false, "Failed to read default theme" end
-    Name = Trim(Name)
-    if not DoesThemeExist(Name, true) then return "none", false, "Theme not found" end
-    self.DefaultThemeName = Name
-    return Name, true
-end
-
-function ThemeManager:SetDefaultTheme(Theme)
-    assert(self.Library, "Call ThemeManager:SetLibrary(Library) first")
-    assert(not self.AppliedToTab, "Set the default theme before applying ThemeManager to a tab")
-    assert(typeof(Theme) == "table", "Expected a theme table")
-    local Color = ParseColor(Theme.Accent or Theme.AccentColor)
-    if not Color then return false, "Theme must contain a valid Accent or AccentColor" end
-    self.BuiltInThemes.Default = { 1, { Accent = Color:ToHex() } }
-    self.Library:SetAccent(Color)
-    return true
-end
-
-function ThemeManager:SaveDefault(Name)
-    if IsEmpty(Name) then return false, "No theme selected" end
-    if not DoesThemeExist(Name, true) then return false, "Theme does not exist" end
-    local Path = GetDefaultPath()
-    if not Path or type(writefile) ~= "function" then return false, "writefile is unavailable" end
-    self:CheckFolderTree()
-    local Ok, ErrorMessage = pcall(writefile, Path, Name)
-    if not Ok then return false, tostring(ErrorMessage) end
-    self.DefaultThemeName = Name
-    return true
-end
-
-function ThemeManager:LoadDefault()
-    local Name, Ok, FetchError = self:GetDefaultTheme()
-    if not Ok then
-        if FetchError ~= "Default theme is not set" then Notify("Default theme: " .. tostring(FetchError)) end
-        return false, FetchError
-    end
-    local ApplyOk, ApplyError = self:ApplyTheme(Name)
-    if not ApplyOk then
-        Notify(string.format("Failed to apply default theme: %s", tostring(ApplyError)))
-        return false, ApplyError
-    end
-    local List = self.Library.Options.ThemeManager_ThemeList
-    if List and self.BuiltInThemes[Name] then List:SetValue(Name) end
-    local CustomList = self.Library.Options.ThemeManager_CustomThemeList
-    if CustomList and self:GetCustomTheme(Name) then CustomList:SetValue(Name) end
-    Notify(string.format("Applied default theme %q", Name), 3)
-    return true
-end
-
-function ThemeManager:DeleteDefaultTheme()
-    local Path = GetDefaultPath()
-    if not Path then return false, "Invalid path" end
-    if not SafeIsFile(Path) then
-        self.DefaultThemeName = nil
-        return true
-    end
-    if type(delfile) ~= "function" then return false, "delfile is unavailable" end
-    local Ok, ErrorMessage = pcall(delfile, Path)
-    if not Ok then return false, tostring(ErrorMessage) end
-    self.DefaultThemeName = nil
-    return true
-end
-
-function ThemeManager:GetContrastReport()
-    assert(self.Library, "Call ThemeManager:SetLibrary(Library) first")
-    local Palette = self.Library.Palette and self.Library.Palette.Default or {}
-    local Background = Palette.ContentTop or Palette.Top or Color3.fromHex("151515")
-    local Ratio = Contrast(self.Library.Accent, Background)
-    return {
-        Ratio = Ratio,
-        PairName = "accent color vs. background color",
-        Passes = Ratio >= ContrastWarnThreshold,
-    }
-end
-
-function ThemeManager:UpdateContrastWarning()
-    local Label = self.ContrastLabel
-    if not Label then return end
-    local Report = self:GetContrastReport()
-    if Report.Passes then
-        Label:SetText(string.format("Contrast check: good (%.1f:1)", Report.Ratio))
-        Label:SetColor(Color3.fromHex("BFC4CC"))
-    else
-        Label:SetText(string.format(
-            "Low accent contrast: %.1f:1. Aim for at least %.1f:1.",
-            Report.Ratio, ContrastWarnThreshold
-        ))
-        Label:SetColor(Color3.fromHex("F97583"))
-        if not self.ContrastWasPoor then
-            Notify("The accent may be difficult to see against the background", 5)
-        end
-    end
-    self.ContrastWasPoor = not Report.Passes
-end
-
-function ThemeManager:ThemeUpdate()
-    self:UpdateContrastWarning()
-end
-
-function ThemeManager:ApplyThemeData(Data)
-    assert(self.Library, "Call ThemeManager:SetLibrary(Library) first")
-    if typeof(Data) ~= "table" then return false, "Invalid theme data" end
-    local Color = ParseColor(Data.Accent or Data.AccentColor)
-    if not Color then return false, "Theme must contain a valid Accent or AccentColor" end
-    self.Library:SetAccent(Color)
-    local Option = self.Library.Options.ThemeManager_Accent
-    if Option then Option:SetValue(Color) end
-    self:ThemeUpdate()
-    return true
-end
-
-function ThemeManager:ApplyTheme(Name)
-    if IsEmpty(Name) then return false, "No theme selected" end
-    local Custom = self:GetCustomTheme(Name)
-    local BuiltIn = self.BuiltInThemes[Name]
-    if not Custom and not BuiltIn then return false, "Theme not found" end
-    return self:ApplyThemeData(Custom or BuiltIn[2])
-end
-
-function ThemeManager:LoadJSON(Content)
-    if IsEmpty(Content) then return false, "No JSON provided" end
-    local Ok, Data = pcall(HttpService.JSONDecode, HttpService, Content)
-    if not Ok or typeof(Data) ~= "table" then return false, "Failed to decode theme data" end
-    return self:ApplyThemeData(Data)
-end
-
-function ThemeManager:CreateThemeManager(Groupbox)
-    assert(self.Library, "Call ThemeManager:SetLibrary(Library) first")
-    assert(typeof(Groupbox) == "table" and Groupbox.AddColorPicker, "A XoneScriptK groupbox is required")
-    if self._Mounted[Groupbox] then return Groupbox end
-    self._Mounted[Groupbox] = true
-
-    local Accent = Groupbox:AddColorPicker("ThemeManager_Accent", {
-        Text = "Accent color", Default = self.Library.Accent,
-    })
-    Accent:OnChanged(function(Color)
-        self.Library:SetAccent(Color)
-        self:ThemeUpdate()
-    end)
-    self.ContrastLabel = Groupbox:AddLabel("Contrast check: ...")
-
-    local BuiltInNames = {}
-    for Name in pairs(self.BuiltInThemes) do table.insert(BuiltInNames, Name) end
-    table.sort(BuiltInNames, function(A, B)
-        return self.BuiltInThemes[A][1] < self.BuiltInThemes[B][1]
-    end)
-
-    Groupbox:AddDivider()
-    local ThemeList = Groupbox:AddDropdown("ThemeManager_ThemeList", {
-        Text = "Built-in themes", Values = BuiltInNames, Default = "Default", Multi = false,
-    })
-    ThemeList:OnChanged(function(Name)
-        if IsEmpty(Name) then return end
-        local Ok, ErrorMessage = self:ApplyTheme(Name)
-        if not Ok then Notify(ErrorMessage) end
-    end)
-    Groupbox:AddButton("Set built-in as default", function()
-        local Name = ThemeList.Value
-        local Ok, ErrorMessage = self:SaveDefault(Name)
-        Notify(Ok and string.format("Default theme set to %q", Name) or tostring(ErrorMessage))
-    end)
-
-    Groupbox:AddDivider()
-    local CustomList, RefreshCustomList
-    local CustomName = Groupbox:AddInput("ThemeManager_CustomThemeName", { Text = "Custom theme name" })
-    Groupbox:AddButton("Create / overwrite theme", function()
-        local Name = Trim(CustomName.Value)
-        local Ok, ErrorMessage = self:SaveCustomTheme(Name)
-        Notify(Ok and string.format("Saved theme %q", Name) or tostring(ErrorMessage))
-        if Ok then RefreshCustomList() end
-    end)
-
-    function RefreshCustomList()
-        local Selected = CustomList and CustomList.Value or nil
-        local Names = self:ReloadCustomThemes()
-        CustomList:SetValues(Names)
-        if Selected and table.find(Names, Selected) then
-            CustomList:SetValue(Selected)
-        else
-            CustomList:SetValue("")
-        end
-    end
-
-    CustomList = Groupbox:AddDropdown("ThemeManager_CustomThemeList", {
-        Text = "Custom themes", Values = self:ReloadCustomThemes(), AllowNull = true, Multi = false,
-    })
-    local function SelectedCustom()
-        local Name = CustomList.Value
-        if IsEmpty(Name) then Notify("Please select a custom theme first") return nil end
-        return Name
-    end
-
-    Groupbox:AddButton("Load custom theme", function()
-        local Name = SelectedCustom()
-        if not Name then return end
-        local Ok, ErrorMessage = self:ApplyTheme(Name)
-        Notify(Ok and string.format("Loaded theme %q", Name) or tostring(ErrorMessage))
-    end)
-    Groupbox:AddButton({ Text = "Delete custom theme", Confirm = true, Func = function()
-        local Name = SelectedCustom()
-        if not Name then return end
-        local Ok, ErrorMessage = self:Delete(Name)
-        Notify(Ok and string.format("Deleted theme %q", Name) or tostring(ErrorMessage))
-        if Ok then RefreshCustomList() end
-    end })
-    Groupbox:AddButton("Refresh custom themes", RefreshCustomList)
-    Groupbox:AddButton("Set custom as default", function()
-        local Name = SelectedCustom()
-        if not Name then return end
-        local Ok, ErrorMessage = self:SaveDefault(Name)
-        Notify(Ok and string.format("Default theme set to %q", Name) or tostring(ErrorMessage))
-    end)
-    Groupbox:AddButton({ Text = "Reset default theme", Confirm = true, Func = function()
-        local Ok, ErrorMessage = self:DeleteDefaultTheme()
-        Notify(Ok and "Default theme cleared" or tostring(ErrorMessage))
-    end })
-
-    Groupbox:AddDivider()
-    local ThemeJSON = Groupbox:AddInput("ThemeManager_ThemeJSON", { Text = "Theme JSON" })
-    Groupbox:AddButton({ Text = "Import theme", Confirm = true, Func = function()
-        local Ok, ErrorMessage = self:LoadJSON(ThemeJSON.Value)
-        Notify(Ok and "Theme imported" or tostring(ErrorMessage))
-    end })
-    Groupbox:AddButton("Export current theme", function()
-        local Encoded, Ok, ErrorMessage = self:SaveJSON()
-        if not Ok then Notify(ErrorMessage) return end
-        ThemeJSON:SetValue(Encoded)
-        if type(setclipboard) == "function" then
-            pcall(setclipboard, Encoded)
-            Notify("Theme exported and copied to clipboard", 3)
-        else
-            Notify("Theme exported to the JSON field", 3)
-        end
-    end)
-
-    self:UpdateContrastWarning()
-    self:LoadDefault()
-    return Groupbox
-end
-
-function ThemeManager:CreateGroupBox(Tab, IconName)
-    assert(typeof(Tab) == "table" and Tab.AddGroupbox, "A XoneScriptK tab is required")
-    return Tab:AddGroupbox({ Side = "Right", Name = "Themes", IconName = IconName or "paintbrush" })
-end
-
-function ThemeManager:ApplyToTab(Tab, IconName)
-    assert(self.Library, "Call ThemeManager:SetLibrary(Library) first")
-    if self._Mounted[Tab] then return self._Mounted[Tab] end
-    local Groupbox = self:CreateGroupBox(Tab, IconName)
-    self._Mounted[Tab] = Groupbox
-    self.AppliedToTab = true
-    return self:CreateThemeManager(Groupbox)
-end
-
-function ThemeManager:ApplyToGroupbox(Groupbox)
-    return self:CreateThemeManager(Groupbox)
-end
-
-if getgenv then getgenv().XoneScriptKThemeManager = ThemeManager end
-ThemeManager:BuildFolderTree()
-return ThemeManager
-
-end)()
-
--- Responsive demo
-SaveManager:SetLibrary(Library)
-ThemeManager:SetLibrary(Library)
-SaveManager:IgnoreThemeSettings()
--- Optional: isolate configs for the current game.
--- SaveManager:SetSubFolder(tostring(game.PlaceId))
-
-
-
-local Toggles = Library.Toggles
-local Options = Library.Options
-
--- Library.MenuKeybind = Enum.KeyCode.Insert
--- Library.MenuKeybind = nil
-
--- Library:SetLogo("rbxassetid://1234567890")
--- Library:SetLogo("https://example.com/logo.png")
--- Library:SetLogo("XoneScriptK/mylogo.png")
--- Library:SetLogo(false)
-
-local Watermark = Library:Watermark({
-    Text = "XoneScriptK | dev",
-    Position = UDim2.fromOffset(10, 110),
-    IconPosition = "left",
-    IconSize = 16,
-    Draggable = true
-});
-
--- Watermark:SetText("XoneScriptK | custom status")
--- Watermark:SetVisible(false)
--- Watermark:SetPosition(Vector2.new(10, 110))
--- Watermark:SetIconPosition("right")
--- Watermark:SetIcon("rbxassetid://136469174415866")
--- Watermark:SetAutoUpdate(false) -- Prevent HUD settings from replacing custom text.
--- Watermark:SetRefreshRate(0.25)
-
--- Obsidian-style custom draggable labels are independent from the HUD Watermark:
--- local StatusLabel = Library:AddDraggableLabel({
---     Text = "Custom status",
---     Icon = "rbxassetid://136469174415866",
---     IconPosition = "right",
---     Position = UDim2.fromOffset(10, 145)
--- })
--- StatusLabel:SetText("Updated status")
--- StatusLabel:SetVisible(false)
-
-local Window = Library:CreateWindow({
-    Title = 'XoneScriptK', Size = UDim2.fromOffset(730, 516), Logo = false,
-})
-
-local Pages = {
-    Home = Window:AddPage('Home', 'home'),
-    Display = Window:AddPage('Display', 'eye'),
-    Extras = Window:AddPage('Extras', 'layers'),
-    Settings = Window:AddPage('Settings', 'settings'),
-}
--- Stable tab names, separate display captions. Window:AddTab works without Page too.
-local Tabs = {
-    Legit    = Pages.Home:AddTab({Name='legit',DisplayName='Legit'}),
-    Rage     = Pages.Home:AddTab({Name='rage',DisplayName='Rage'}),
-    Players  = Pages.Display:AddTab({Name='players',DisplayName='Players'}),
-    Visuals  = Pages.Display:AddTab({Name='visuals',DisplayName='Visuals'}),
-    Misc     = Pages.Extras:AddTab({Name='misc',DisplayName='Misc'}),
-    Media    = Pages.Extras:AddTab('Media'),
-    Settings = Pages.Settings:AddTab('Settings')
-}
-local KeybindList = Library:KeybindList({
-    Title = 'Keybinds', Width = 220, VisibilityControl = true,
-    ShowToggleState = true, Visible = not Library.IsMobile,
-})
-
---============================================================
--- Legit tab
---============================================================
-local LeftBox = Tabs.Legit:AddLeftGroupbox("General");
-
-LeftBox:AddToggle("MyToggle", {
-    Text = "Toggle",
-    Default = false,
-    Tooltip = "A normal toggle",
-    Callback = function(Value)
-        print("MyToggle:", Value)
-    end
-});
-
-Toggles.MyToggle:OnChanged(function(Value)
-    print("MyToggle changed ->", Value)
-end);
-
-LeftBox:AddToggle("ToggleKey", {
-    Text = "Toggle2",
-    Default = true
-}):AddKeyPicker("ToggleKeyPicker", {
-    Default = "F",
-    Mode = "Toggle",
-    Text = "Toggle2 key",
-    Callback = function(State)
-        print("key pressed, state:", State)
-    end
-});
-
-LeftBox:AddToggle("HoldAim", {
-    Text = "Hold Aim",
-    Default = false
-}):AddKeyPicker("HoldAimKey", {
-    Default = "LeftShift",
-    Mode = "Hold"
-});
-
-LeftBox:AddToggle("ESPMaster", {
-    Text = "ESP",
-    Default = true
-}):AddColorPicker("ESPMainColor", {
-    Default = Color3.fromRGB(255, 80, 80)
-});
-
-Options.ESPMainColor:OnChanged(function(Color)
-    print("ESP color:", Color)
-end);
-
-LeftBox:AddToggle("RiskyOption", {
-    Text = "Risky Option",
-    Default = true,
-    Risky = true,
-    Tooltip = "Warning style demo only"
-});
-
-
-local Shortcuts = Tabs.Legit:AddLeftGroupbox('Shortcuts')
-Shortcuts:AddKeyPicker("AimKey", {
-    Text = "Aim Key",
-    Default = "LeftShift",
-    Mode = "Hold",
-    Tooltip = "Click to bind; right-click or tap the key for modes",
-    Callback = function(State)
-        print("aim key state:", State)
-    end
-});
-
-Shortcuts:AddKeyPicker("MenuKey", {
-    Text = "Menu Key",
-    Default = "Insert", Mode = "Toggle",
-    Tooltip = "Second menu key. Change the primary key in Settings.",
-    Callback = function()
-        local opt=Options.MenuKey
-        if not opt or opt:GetMode()~='toggle' or not Window then return end
-        local k=opt._Obj:GetKey()
-        if k and k~=Library.MenuKeybind then Window:Toggle() end
-    end
-});
-
-Shortcuts:AddColorPicker("MyColor", {
-    Text = "Color",
-    Default = Color3.fromRGB(57, 114, 236),
-    Transparency = 0,
-    Callback = function(Color)
-        print("color:", Color)
-    end
-});
-
-local RightBox = Tabs.Legit:AddRightGroupbox('Parameters')
-RightBox:AddSlider("MySlider", {
-    Text = "Test Slider",
-    Min = 0,
-    Max = 100,
-    Default = 50,
-    Rounding = 0,
-    Tooltip = "Drag the track or edit the number",
-    Callback = function(Value)
-        print("slider:", Value)
-    end
-});
-
-RightBox:AddSlider("FloatSlider", {
-    Text = "Float Slider",
-    Min = 0,
-    Max = 1,
-    Default = 0.5,
-    Rounding = 2,
-    Step = 0.05
-});
-
-RightBox:AddDropdown("MyDropdown", {
-    Text = "Dropdown",
-    Values = { "Value 1", "Value 2", "Value 3" },
-    Default = 1,
-    Callback = function(Value)
-        print("dropdown:", Value)
-    end
-});
-
-RightBox:AddDropdown("MyMultiDropdown", {
-    Text = "Multi Dropdown",
-    Values = { "ESP", "Tracers", "Boxes", "Names" },
-    Multi = true,
-    Default = { ["ESP"] = true, ["Boxes"] = true },
-    Callback = function(Value)
-        print("multi:", Value.ESP == true)
-    end
-});
-
-RightBox:AddInput("MyTextbox", {
-    Text = "Textbox",
-    Default = "",
-    Placeholder = "type here...",
-    Callback = function(Value)
-        print("input:", Value)
-    end
-});
-
-
--- A session-only snapshot: this never deletes a saved configuration on disk.
-local snapshot
-local Actions = Tabs.Legit:AddRightGroupbox('Actions')
-Actions:AddButton('Button', function() Library:Notify('Button clicked', 2) end)
-local SaveLoad = Actions:AddButton({Text='Save',Tooltip='Take a temporary snapshot',Func=function()
-    local json,ok,err=SaveManager:SaveJSON('Quick')
-    if ok then snapshot=json end
-    Library:Notify(ok and 'Snapshot saved for this session' or tostring(err),2)
-end})
-SaveLoad:AddButton('Load', function()
-    if not snapshot then Library:Notify('Save a snapshot first',2); return end
-    local ok,err=SaveManager:LoadJSON(snapshot)
-    Library:Notify(ok and 'Snapshot restored' or tostring(err),2)
-end)
-Actions:AddButton({Text='Delete',Confirm=true,Tooltip='Clear the temporary snapshot only',Func=function()
-    snapshot=nil; Library:Notify('Snapshot cleared',2)
-end})
-
--- The formerly blank tab is a working navigation and layout example.
-local Browse=Tabs.Rage:AddLeftGroupbox('Quick access')
-for _,t in ipairs({Tabs.Legit,Tabs.Players,Tabs.Visuals,Tabs.Misc,Tabs.Media,Tabs.Settings}) do
-    Browse:AddButton(t.Label.Text,function() t:Select() end)
-end
-local Layout=Tabs.Rage:AddRightGroupbox('Workspace')
-Layout:AddButton('Reset layout',function()
-    Window:ResetLayout(); Tabs.Settings.SettingsControls.UIScale:Set(100); Library:SetAutoUIScale()
-end)
-Layout:AddButton('Search controls',function() Window:FocusSearch() end)
-Layout:AddLabel('Drag the title to move. Select a card header to collapse it. Use Settings for themes and saved profiles.',true)
-
-local PlayersBox=Tabs.Players:AddLeftGroupbox('Controls')
-local ListBox=Tabs.Players:AddRightGroupbox('Directory')
-local PlayerList
-local function createList()
-    PlayerList=Library:Playerlist({Parent=ListBox.Body,Title='Players',Height=290,BindTab=false})
-end
-createList()
-PlayersBox:AddButton({Text='Refresh List', Tooltip='Refresh or rebuild the directory', Func=function()
-    if PlayerList.Destroyed then createList() else PlayerList:Refresh() end
-end})
-PlayersBox:AddButton({Text='Destroy List',Confirm=true,Func=function() PlayerList:Destroy() end})
-PlayersBox:AddLabel('Refresh List also restores a removed list.',true)
-
-local PreviewGroup=Tabs.Visuals:AddRightGroupbox('Preview')
-local Preview=PreviewGroup:Preview({Height=275})
---============================================================
--- Visuals tab
---============================================================
-local EspBox = Tabs.Visuals:AddLeftGroupbox("ESP");
-
-EspBox:AddToggle("ESPEnabled", {
-    Text = "Enabled",
-    Callback = function(S)
-        Preview:Set("Enabled", S)
-    end
-});
-
-local BoxT = EspBox:AddToggle("ESPBox", {
-    Text = "Box",
-    Callback = function(S)
-        Preview:Set("Box", S)
-    end
-});
-BoxT:AddColorPicker("ESPBoxColorHigh", {
-    Default = Color3.fromRGB(255, 255, 255),
-    Callback = function(C, A)
-        Preview:Set("BoxColorHigh", C, A)
-    end
-});
-BoxT:AddColorPicker("ESPBoxColorLow", {
-    Default = Color3.fromRGB(255, 255, 255),
-    Callback = function(C, A)
-        Preview:Set("BoxColorLow", C, A)
-    end
-});
-
-local FillT = EspBox:AddToggle("ESPFill", {
-    Text = "Box Fill",
-    Callback = function(S)
-        Preview:Set("Fill", S)
-    end
-});
-FillT:AddColorPicker("ESPFillColorHigh", {
-    Default = Color3.fromRGB(255, 255, 255),
-    Callback = function(C, A)
-        Preview:Set("FillColorHigh", C, A)
-    end
-});
-FillT:AddColorPicker("ESPFillColorLow", {
-    Default = Color3.fromRGB(255, 255, 255),
-    Callback = function(C, A)
-        Preview:Set("FillColorLow", C, A)
-    end
-});
-
-EspBox:AddToggle("ESPGlow", {
-    Text = "Box Glow",
-    Callback = function(S)
-        Preview:Set("Glow", S)
-    end
-}):AddColorPicker("ESPGlowColor", {
-    Default = Color3.fromRGB(255, 255, 255),
-    Callback = function(C, A)
-        Preview:Set("GlowColorHigh", C, A)
-    end
-});
-
-EspBox:AddToggle("ESPHealth", {
-    Text = "Healthbar",
-    Callback = function(S)
-        Preview:Set("Healthbar", S)
-    end
-});
-
-EspBox:AddToggle("ESPHealthText", {
-    Text = "Healthbar Text",
-    Callback = function(S)
-        Preview:Set("HealthbarText", S)
-    end
-});
-
-EspBox:AddToggle("ESPNames", {
-    Text = "Names",
-    Callback = function(S)
-        Preview:Set("Name", S)
-    end
-}):AddColorPicker("ESPNameColor", {
-    Default = Color3.fromRGB(255, 255, 255),
-    Callback = function(C)
-        Preview:Set("NameColor", C)
-    end
-});
-
-EspBox:AddToggle("ESPDistance", {
-    Text = "Distance",
-    Callback = function(S)
-        Preview:Set("Distance", S)
-    end
-});
-
-EspBox:AddToggle("ESPWeapon", {
-    Text = "Weapon",
-    Callback = function(S)
-        Preview:Set("Weapon", S)
-    end
-});
-
-EspBox:AddToggle("ESPFlags", {
-    Text = "Flags",
-    Callback = function(S)
-        Preview:Set("Flags", S)
-    end
-});
-
-EspBox:AddSlider("BoxRotation", {
-    Text = "Box Rotation",
-    Min = -180,
-    Max = 180,
-    Default = 90,
-    Suffix = "°",
-    Callback = function(V)
-        Preview:Set("BoxRotation", V)
-    end
-});
-
---============================================================
--- Misc tab
---============================================================
-local MiscBox = Tabs.Misc:AddLeftGroupbox("Demo");
-
-local DemoTabbox = MiscBox:AddTabbox();
-local TMain  = DemoTabbox:AddTab("Main");
-local TOther = DemoTabbox:AddTab("Other");
-TMain:AddLabel("This is the first tabbox page", true);
-TMain:AddToggle("TabboxToggle", {
-    Text = "Tabbox Toggle",
-    Callback = function(V) print("tabbox toggle:", V) end
-});
-TOther:AddLabel("Content of the second page", true);
-TOther:AddSlider("TabboxSlider", {
-    Text = "Tabbox Slider",
-    Min = 0, Max = 100, Default = 30
-});
-
-MiscBox:AddLabel('Tap a tab above to switch the nested panel.', true)
-
---============================================================
--- Media tab: Viewport, Image, and custom GUI passthrough
---============================================================
-local MediaBox = Tabs.Media:AddLeftGroupbox("Media")
-
-local DemoModel = Instance.new("Part")
-DemoModel.Name = "ViewportDemo"
-DemoModel.Shape = Enum.PartType.Ball
-DemoModel.Size = Vector3.new(2, 2, 2)
-DemoModel.Color = Color3.fromRGB(128, 128, 128)
-DemoModel.Material = Enum.Material.Neon
-
-MediaBox:AddViewport("DemoViewport", {
-    Object = DemoModel,
-    Height = 180,
-    Interactive = true,
-    Clone = true,
-    AutoFocus = true
-})
-
-MediaBox:AddImage("DemoImage", {
-    Image = "rbxassetid://136469174415866",
-    Height = 100,
-    ScaleType = Enum.ScaleType.Fit,
-    BackgroundTransparency = 1
-})
-
-local PlaybackBox = Tabs.Media:AddRightGroupbox("Playback")
-
-local CustomLabel = Instance.new("TextLabel")
-CustomLabel.Size = UDim2.fromScale(1, 1)
-CustomLabel.Active = true
-CustomLabel.BackgroundColor3 = Color3.fromRGB(33, 30, 45)
-CustomLabel.BorderSizePixel = 0
-CustomLabel.Text = "Right-click or hold for actions"
-CustomLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-CustomLabel.TextSize = 12
-CustomLabel.Font = Enum.Font.Code
-
-PlaybackBox:AddUIPassthrough("CustomLabel", {
-    Instance = CustomLabel,
-    Height = 42
-})
-
--- Right-click or long-press the custom label to open this context menu.
-local CustomMenu = Library:AddContextMenu(CustomLabel, UDim2.fromOffset(190, 0), function()
-    return { 0, CustomLabel.AbsoluteSize.Y + 4 }
-end, 1)
-
-CustomMenu:AddLabel("Custom GUI Actions")
-CustomMenu:AddButton({
-    Text = "Change Text",
-    KeepOpen = true,
-    Func = function()
-        CustomLabel.Text = "Text changed by the context menu"
-    end
-})
-CustomMenu:AddDivider()
-CustomMenu:AddButton("Reset Text", function()
-    CustomLabel.Text = "Right-click or hold for actions"
-end)
-CustomMenu:Bind()
-
-Library:OnUnload(function()
-    DemoModel:Destroy()
-end)
-
---============================================================
--- Settings tab
---============================================================
--- Menu and HUD come from the library; Configuration and Themes come from Addons.
-Tabs.Settings:ApplySettings()
-ThemeManager:ApplyToTab(Tabs.Settings)
-SaveManager:ApplyToTab(Tabs.Settings)
-
-local CustomBox = Tabs.Settings:AddLeftGroupbox("Interface")
-CustomBox:AddButton("Test Notification", function()
-    Library:Notify("Hello there", 4)
-end)
-
-CustomBox:AddButton({
-    Text = "Center window",
-    Func = function()
-        Window:ResetLayout()
-    end
-})
-
-CustomBox:AddButton({
-    Text = "Unload UI",
-    DoubleClick = true,
-    Func = function()
-        Library:Unload()
-    end
-})
-
--- Menu and HUD controls are accessible through SettingsControls:
--- local C = Tabs.Settings.SettingsControls
--- C.UIScale:Set(130)
--- C.LiteAnimations:Set(true)
--- C.Watermark:Set(false)
--- C.MenuKeybind:SetKey(Enum.KeyCode.Insert)
--- C.Sections.Menu / C.Sections.HUD
--- C.Unload()
-
--- Configuration and theme APIs are provided by the Addons:
--- SaveManager:Save("pvp") / SaveManager:Load("pvp") / SaveManager:Delete("pvp")
--- SaveManager:SaveAutoloadConfig("pvp") / SaveManager:DeleteAutoLoadConfig()
--- local JSON, Success = SaveManager:SaveJSON()
--- SaveManager:LoadJSON(JSON)
--- ThemeManager:ApplyTheme("Nord") / ThemeManager:SaveCustomTheme("MyTheme")
--- ThemeManager:SaveDefault("Nord") / ThemeManager:DeleteDefaultTheme()
--- local ThemeJSON, ThemeSuccess = ThemeManager:SaveJSON()
--- ThemeManager:LoadJSON(ThemeJSON)
--- ThemeManager:SetDefaultTheme({ Accent = Color3.fromHex("808080") }) -- before ApplyToTab
-
--- Load autoload after every control and Addon has been created.
-SaveManager:LoadAutoloadConfig()
-
--- Library:OnUnload(function()
---     Stop loops, clear ESP, and restore modified properties here.
--- end)
-
-Library:Notify({ Title = "XoneScriptK", Description = "Loaded!", Time = 2 });
