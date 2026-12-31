@@ -5268,7 +5268,57 @@ function Library:Window(Opts)
     end
     local minW,minH=math.max(268,tonumber(Opts.MinWidth) or 310),math.max(190,tonumber(Opts.MinHeight) or 236)
     local requested=Vector2.new(math.max(minW,tonumber(Opts.Width) or 730),math.max(minH,tonumber(Opts.Height) or 516))
+-- XoneScriptK / Mono Flow | corner resize 1.1
     local lastView,resize
+    -- Bottom-right grip: both input modes work on hybrid devices. Normal GUI
+    -- offsets are in logical units; pointer positions are in screen pixels.
+    local touchTarget=touch or UserInputService.TouchEnabled
+    local grip=ui('TextButton',Outer,{
+        Name='Resize',AnchorPoint=Vector2.new(1,1),Position=rect(1,-2,1,-2),
+        Size=box(24,24),ZIndex=31,Text='',Active=true,Selectable=false,
+        AutoButtonColor=false,BackgroundTransparency=1
+    })
+    Window.ResizeGrip=grip
+    local points={}
+    for y=0,2 do
+        for x=0,2-y do
+            local dot=ui('Frame',grip,{Name='GripDot',Active=false,AnchorPoint=Vector2.new(1,1),
+                ZIndex=32,Size=box(2,2),BackgroundColor3=Library.Accent,BackgroundTransparency=0.17})
+            Library:RegisterAccent(dot,'BackgroundColor3')
+            table.insert(points,{dot,x,y})
+        end
+    end
+    local hover=false
+    local function feedback()
+        if Library.Unloaded or not grip.Parent then return end
+        local value=resize and 0 or hover and 0.04 or 0.17
+        for _,item in ipairs(points) do
+            Library:_Motion(item[1],0.12,{BackgroundTransparency=value})
+        end
+    end
+    local function sizeGrip()
+        local side=math.clamp(math.ceil((touchTarget and 34 or 22)/scale),17,48)
+        local pitch=math.clamp(math.round((touchTarget and 5 or 4)/scale),4,8)
+        local dotSize=math.clamp(math.round((touchTarget and 3 or 2)/scale),2,pitch-1)
+        grip.Size=box(side,side)
+        for _,item in ipairs(points) do
+            item[1].Size=box(dotSize,dotSize)
+            item[1].Position=rect(1,-3-item[2]*pitch,1,-3-item[3]*pitch)
+        end
+    end
+    local function stopResize()
+        if not resize then return end
+        resize=nil
+        if Library._Moving==grip then Library._Moving=nil end
+        feedback()
+    end
+    grip.MouseEnter:Connect(function() hover=true; feedback() end)
+    grip.MouseLeave:Connect(function() hover=false; feedback() end)
+    local function slot(view)
+        if not touch then return 'desktop' end
+        return view.Y>view.X and 'portrait' or 'landscape'
+    end
+    local manual={}
     local function refit()
         if not Gui.Parent then return end
         Library:_StopMotion(AnimScale,false)
@@ -5276,7 +5326,7 @@ function Library:Window(Opts)
         local portrait=vp.Y>vp.X
         local wLimit,hLimit=math.max(1,vp.X-20),math.max(1,vp.Y-22)
         if lastView and lastView~=vp then
-            Library:_DismissPopup(); Window:ClearSearch(); resize=nil
+            Library:_DismissPopup(); Window:ClearSearch(); stopResize()
         end
         lastView=vp
         local factor=tonumber(Library._UIScaleValue) or 1
@@ -5292,7 +5342,12 @@ function Library:Window(Opts)
                 factor*=math.clamp(math.min(wLimit/math.max(1,m.X),hLimit/math.max(1,m.Y)),0.85,1.3)
             end
         end
+        local custom=manual[slot(vp)]
+        if custom then desiredW,desiredH=custom.X,custom.Y end
+        local oldScale=scale
         scale=math.max(0.01,math.min(factor,wLimit/minW,hLimit/minH))
+        if resize and scale~=oldScale then stopResize() end
+        if not resize then sizeGrip() end
         W=math.max(minW,math.floor(math.min(desiredW,wLimit/scale)+0.001))
         H=math.max(minH,math.floor(math.min(desiredH,hLimit/scale)+0.001))
         head=touch and (portrait and 48 or 44) or 50
@@ -5312,28 +5367,68 @@ function Library:Window(Opts)
     end
     Window._RefitScale=refit
     function Window:ResetLayout()
-        resize=nil; Outer.Position=UDim2.fromScale(0.5,0.5)
+        stopResize(); table.clear(manual); Outer.Position=UDim2.fromScale(0.5,0.5)
         requested=Vector2.new(math.max(minW,tonumber(Opts.Width) or 730),math.max(minH,tonumber(Opts.Height) or 516))
         refit()
     end
-    if not touch then
-        local grip=ui('TextButton',Outer,{Name='Resize',Position=rect(1,-16,1,-16),Size=box(16,16),ZIndex=21,Text='',AutoButtonColor=false})
-        for i=0,2 do ui('Frame',grip,{Position=box(11-3*i,11),Size=box(2,2),BackgroundColor3=muted}) end
-        grip.InputBegan:Connect(function(i)
-            if Library.CantDragForced or i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
-            Library:_DismissPopup(); resize={pos=i.Position,sz=Vector2.new(W,H),center=Outer.Position}
-        end)
-        bind(UserInputService.InputChanged,function(i)
-            if not resize or i.UserInputType~=Enum.UserInputType.MouseMovement then return end
-            local d=i.Position-resize.pos; local sz=resize.sz; local p=resize.center
-            local dx=math.clamp(d.X,(minW-sz.X)*scale,math.max(0,(lastView.X-sz.X*scale)/2-p.X.Offset-10))
-            local dy=math.clamp(d.Y,(minH-sz.Y)*scale,math.max(0,(lastView.Y-sz.Y*scale)/2-p.Y.Offset-11))
-            requested=sz+Vector2.new(dx,dy)/scale
-            Outer.Position=p+box(dx/2,dy/2); refit()
-        end)
-        bind(UserInputService.InputEnded,function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then resize=nil end end)
-        if UserInputService.WindowFocusReleased then bind(UserInputService.WindowFocusReleased,function() resize=nil end) end
+    local inputType=Enum.UserInputType
+    grip.InputBegan:Connect(function(i)
+        local finger=i.UserInputType==inputType.Touch
+        if not finger and i.UserInputType~=inputType.MouseButton1 then return end
+        if Window.Destroyed or not Window.Visible or not Gui.Enabled or Library.Unloaded then return end
+        if resize or Library._Moving or Library._ControlGesture or Library.CantDragForced or Library.CanDrag==false then return end
+        Library:_DismissPopup()
+        local focused=UserInputService:GetFocusedTextBox()
+        if focused and focused:IsDescendantOf(Gui) then focused:ReleaseFocus() end
+        if not Window.Visible or Library.Unloaded or Window.Destroyed then return end
+        Library:_StopMotion(AnimScale,false); AnimScale.Scale=scale
+        local view=Library:_View(Gui)
+        if view~=lastView then refit() end
+        local p=Outer.Position
+        local left=p.X.Scale*view.X+p.X.Offset-W*scale*0.5
+        local top=p.Y.Scale*view.Y+p.Y.Offset-H*scale*0.5
+        resize={id=i,finger=finger,origin=i.Position,w=W,h=H,center=p,scale=scale,view=view,
+            maxW=math.max(W,math.floor(math.min(view.X-20,view.X-left-3)/scale+0.001)),
+            maxH=math.max(H,math.floor(math.min(view.Y-22,view.Y-top-3)/scale+0.001))}
+        Library._Moving=grip
+        feedback()
+    end)
+    local function applyResize(i)
+        local r=resize
+        if not r then return end
+        if not Window.Visible or not Gui.Enabled or not grip.Parent or Library.Unloaded or Library.CantDragForced
+            or r.view~=Library:_View(Gui) or r.scale~=scale or i.UserInputState==Enum.UserInputState.Cancel then
+            stopResize(); return
+        end
+        local delta=i.Position-r.origin
+        local newW=math.clamp(math.round(r.w+delta.X/r.scale),minW,r.maxW)
+        local newH=math.clamp(math.round(r.h+delta.Y/r.scale),minH,r.maxH)
+        if W==newW and H==newH then return end
+        manual[slot(r.view)]=Vector2.new(newW,newH)
+        -- Keep the top-left pinned even after a clamp, not just while unconstrained.
+        Outer.Position=r.center+box((newW-r.w)*r.scale*0.5,(newH-r.h)*r.scale*0.5)
+        refit()
     end
+    bind(UserInputService.InputChanged,function(i)
+        local r=resize
+        if not r then return end
+        if r.finger then
+            if i~=r.id then return end
+        elseif i.UserInputType~=inputType.MouseMovement then return end
+        applyResize(i)
+    end)
+    bind(UserInputService.InputEnded,function(i)
+        local r=resize
+        if not r then return end
+        if r.finger then
+            if i~=r.id then return end
+            -- A touch can deliver its last position only on release.
+            applyResize(i)
+        elseif i.UserInputType~=inputType.MouseButton1 then return end
+        stopResize()
+    end)
+    if UserInputService.WindowFocusReleased then bind(UserInputService.WindowFocusReleased,stopResize) end
+    grip.Destroying:Connect(stopResize)
     local camLink
     local function bindCamera()
         if camLink then camLink:Disconnect() end
@@ -5346,6 +5441,7 @@ function Library:Window(Opts)
     Library._UIScaleHooks=Library._UIScaleHooks or {}
     table.insert(Library._UIScaleHooks,refit)
     local function cleanup()
+        stopResize()
         Library:_FinishMotion(false,Gui)
         if camLink then camLink:Disconnect(); camLink=nil end
         local idx=table.find(Library._UIScaleHooks,refit)
@@ -5361,7 +5457,7 @@ function Library:Window(Opts)
             if (typeof(k)~='EnumItem' or k.EnumType~=Enum.KeyCode or k.Value==0 or not UserInputService.KeyboardEnabled) and not Library.MobileMenuButton then
                 Library.CreateMobileMenuButton()
             end
-            resize=nil; Library:_DismissPopup(); self:ClearSearch()
+            stopResize(); Library:_DismissPopup(); self:ClearSearch()
             if Library._CancelControlDrag then Library._CancelControlDrag() end
             local tb=UserInputService:GetFocusedTextBox()
             if tb and tb:IsDescendantOf(Gui) then tb:ReleaseFocus() end
