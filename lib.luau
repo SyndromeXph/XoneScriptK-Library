@@ -36,6 +36,7 @@ local IsMobilePlatform = (function()
 	if OkPlat and (Plat == Enum.Platform.Android or Plat == Enum.Platform.IOS) then
 		return true;
 	end;
+    if OkPlat and Plat and (Plat.Name=='Windows' or Plat.Name=='OSX' or Plat.Name=='Linux' or Plat.Name=='UWP') then return false end
 	if not UserInputService.TouchEnabled then return false end;
 	if not UserInputService.MouseEnabled or not UserInputService.KeyboardEnabled then return true end;
 	local Cam = Workspace.CurrentCamera;
@@ -2701,6 +2702,9 @@ Opts.Dependency:OnChange(function(S) Container.Visible = S end);
 	local Obj = { Container = Container, Track = Track, Fill = Fill, ValueBox = ValLbl };
 	function Obj:Get() return Value end;
 	function Obj:Set(V) SetVal(tonumber(V) or Value) end;
+    if Flag=='MobileUIScale' then
+        function Obj:_SyncScale(n) if Value~=n then SetVal(n,false) end end
+    end
 	Library.Options[Flag] = {
 		Save = function() return Value end;
 		Load = function(Data) SetVal(tonumber(Data) or Value) end;
@@ -5240,10 +5244,10 @@ function Library:Window(Opts)
             if not on then t.Left.ScrollingEnabled=true; t.Right.ScrollingEnabled=true end
         end
         layout(previous~=nil)
-        if previous and tab then enterTab(tab) end
         for _,obj in ipairs(Window._Satellites or {}) do
             if not obj.Destroyed and obj._RefreshBinding then obj:_RefreshBinding() end
         end
+        if previous and tab then enterTab(tab) end
     end
     	local PageApi = {};
 	PageApi.__index = PageApi;
@@ -5446,11 +5450,16 @@ function Library:Window(Opts)
         if custom then desiredW,desiredH=custom.X,custom.Y end
         local oldScale=scale
         scale=math.max(0.01,math.min(factor,wLimit/minW,hLimit/minH))
+        local attached=Window._PreviewDock
+        if attached and not attached.Destroyed then
+            scale,desiredW,desiredH=attached:_Reserve(vp,scale,desiredW,desiredH,minW,minH)
+        end
         if resize and scale~=oldScale then stopResize() end
         if not resize then sizeGrip() end
         W=math.max(minW,math.floor(math.min(desiredW,wLimit/scale)+0.001))
         H=math.max(minH,math.floor(math.min(desiredH,hLimit/scale)+0.001))
         head=touch and (portrait and 48 or 44) or 50
+        Window._Fitting=true
         Outer.Size=box(W,H); AnimScale.Scale=scale
         local size=Vector2.new(W*scale,H*scale)
         Outer.Position=Library:_BoundPosition(Outer,Outer.Position,size)
@@ -5464,12 +5473,14 @@ function Library:Window(Opts)
         SearchRoot.Size=box(searchW,touch and 34 or 30)
         drag.Size=rect(1,-right-searchW-3,1,0)
         layout()
+        Window._Fitting=false
+        if attached and not attached.Destroyed then attached:_Place() end
     end
     Window._RefitScale=refit
     function Window:ResetLayout()
         stopResize(); table.clear(manual); Outer.Position=UDim2.fromScale(0.5,0.5)
         requested=Vector2.new(math.max(minW,tonumber(Opts.Width) or 730),math.max(minH,tonumber(Opts.Height) or 516))
-        refit()
+        if self._PreviewDock then self._PreviewDock:ResetDock() else refit() end
     end
     local inputType=Enum.UserInputType
     grip.InputBegan:Connect(function(i)
@@ -5487,9 +5498,15 @@ function Library:Window(Opts)
         local p=Outer.Position
         local left=p.X.Scale*view.X+p.X.Offset-W*scale*0.5
         local top=p.Y.Scale*view.Y+p.Y.Offset-H*scale*0.5
+        local right,bottom=view.X-3,view.Y-3
+        local attached=Window._PreviewDock
+        if attached and attached._Visible and not attached._Floating then
+            right,bottom=attached:_ResizeRoom(left,top,view)
+            right=math.min(right,view.X-3); bottom=math.min(bottom,view.Y-3)
+        end
         resize={id=i,finger=finger,origin=i.Position,w=W,h=H,center=p,scale=scale,view=view,
-            maxW=math.max(W,math.floor(math.min(view.X-20,view.X-left-3)/scale+0.001)),
-            maxH=math.max(H,math.floor(math.min(view.Y-22,view.Y-top-3)/scale+0.001))}
+            maxW=math.max(W,math.floor(math.min(view.X-20,right-left)/scale+0.001)),
+            maxH=math.max(H,math.floor(math.min(view.Y-22,bottom-top)/scale+0.001))}
         Library._Moving=grip
         feedback()
     end)
@@ -5506,6 +5523,8 @@ function Library:Window(Opts)
         if W==newW and H==newH then return end
         manual[slot(r.view)]=Vector2.new(newW,newH)
         -- Keep the top-left pinned even after a clamp, not just while unconstrained.
+        if Window._PreviewDock then Window._PreviewDock:_UserResize() end
+        Window._Fitting=true
         Outer.Position=r.center+box((newW-r.w)*r.scale*0.5,(newH-r.h)*r.scale*0.5)
         refit()
     end
@@ -5565,6 +5584,11 @@ function Library:Window(Opts)
         local changed=self.Visible~=state
         self.Visible=state
         if changed then
+            for _,sat in ipairs(self._Satellites or {}) do
+                if sat._DesktopPreview and not sat.Destroyed then sat:_RefreshBinding() end
+            end
+        end
+        if changed then
             local wasEnabled=Gui.Enabled
             Library:_StopMotion(Outer,false)
             Library:_StopMotion(AnimScale,false)
@@ -5601,6 +5625,7 @@ function Library:Window(Opts)
     function Window:Destroy()
         if self.Destroyed then return end
         self:SetVisible(false); self.Destroyed=true; cleanup()
+        if self._PreviewDock then self._PreviewDock:Destroy() end
         local ix=table.find(Library._Windows,self)
         if ix then table.remove(Library._Windows,ix) end
         Gui:Destroy()
@@ -7008,14 +7033,15 @@ ApplySettingsContents = function(self)
 			Name = "UI Scale"; Flag = "MobileUIScale";
 			Min = 50; Max = 300; Step = 5; Decimals = 0; Suffix = "%";
 			Default = math.clamp(math.floor((Library._UIScaleValue or 1) * 100 + 0.5), 50, 300);
-			Tooltip = "Scales the whole menu (LinoriaLib SetDPIScale equivalent); default 100% = native size, same as LinoriaLib";
+            Tooltip = "Manual size; Auto UI Scale fits the screen and adjusts for high resolutions";
 			Callback = function(V) Library:SetDPIScale(V) end;
 		});
+        Library._ScaleControl=UIScaleSlider
 		SecMenu:Button({
 			Name = "Auto UI Scale";
 			Tooltip = "Fit the menu to the screen automatically";
 			Callback = function()
-				UIScaleSlider:Set(100); Library:SetAutoUIScale();
+                Library:SetAutoUIScale();
 				Library:Notify("UI scale: auto", 2);
 			end;
 		});
@@ -7626,21 +7652,42 @@ function Library:_BuildPreview(Parent, Opts)
 		HealthText.Text       = tostring(math.floor(Eased * 100 + 0.5));
 		HealthText.Position   = UDim2.new(0, -2, 1 - Eased, 0);
 	end;
+    local disposed=false
+    local viewLinks={}
+    local pointer=nil
+    local function trackView(signal,fn)
+        local link=Library:Connection(signal,fn)
+        table.insert(viewLinks,link)
+    end
+    local function clearPointer()
+        pointer=nil;Dragging=false;Hovering=false
+    end
+    local function disposePreview()
+        if disposed then return end
+        disposed=true;clearPointer()
+        for _,link in ipairs(viewLinks) do link:Disconnect() end
+        table.clear(viewLinks)
+    end
+    Container.Destroying:Connect(disposePreview)
+    if UserInputService.WindowFocusReleased then trackView(UserInputService.WindowFocusReleased,clearPointer) end
 	Area.MouseEnter:Connect(function() Hovering = true end);
 	Area.MouseLeave:Connect(function() Hovering = false end);
-	Library:Connection(Area.InputBegan, function(Input)
-		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-			Dragging = true;
-			LastPos = Input.Position;
-		end;
-	end);
-	Library:Connection(Area.InputEnded, function(Input)
-		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-			Dragging = false;
-		end;
-	end);
-	Library:Connection(UserInputService.InputChanged, function(Input)
-		if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
+    trackView(Area.InputBegan,function(Input)
+        if pointer or not Library:IsEffectivelyVisible(Area) or Library._Moving then return end
+        if Input.UserInputType==Enum.UserInputType.MouseButton1 or Input.UserInputType==Enum.UserInputType.Touch then
+            pointer=Input; Dragging=true; LastPos=Input.Position
+        end
+    end)
+    trackView(UserInputService.InputEnded,function(Input)
+        if pointer and (pointer==Input or (pointer.UserInputType==Enum.UserInputType.MouseButton1 and Input.UserInputType==pointer.UserInputType)) then
+            Dragging=false;pointer=nil
+        end
+    end)
+    trackView(UserInputService.InputChanged,function(Input)
+        if not (Dragging or Hovering) then return end
+        if disposed or not Library:IsEffectivelyVisible(Area) then clearPointer(); return end
+        if pointer and ((pointer.UserInputType==Enum.UserInputType.Touch and Input==pointer) or
+            (pointer.UserInputType==Enum.UserInputType.MouseButton1 and Input.UserInputType==Enum.UserInputType.MouseMovement)) then
 			local Delta = Input.Position - LastPos;
 			LastPos = Input.Position;
 			RotationY = RotationY - Delta.X * 0.01;
@@ -7650,7 +7697,7 @@ function Library:_BuildPreview(Parent, Opts)
 			Distance = math.clamp(Distance - Input.Position.Z * Mult, 1, 100);
 		end;
 	end);
-	Library:Connection(RunService.RenderStepped, function()
+	trackView(RunService.RenderStepped, function()
 		if not (ViewportCamera and Model) then return end;
 		if not Library:IsEffectivelyVisible(Area) then return end;
 		if not Dragging and Settings.AutoRotate then
@@ -7674,20 +7721,22 @@ function Library:_BuildPreview(Parent, Opts)
 		end;
 	end);
 	task.defer(function()
-		if OriginalModel then return end;
+		if disposed or Library.Unloaded or OriginalModel then return end;
 		local LP = game:GetService("Players").LocalPlayer;
 		if not LP or not Container.Parent then return end
         local function update(char)
-            if char and Container.Parent and not Library.Unloaded and (not OriginalModel or not OriginalModel.Parent) then ViewModel(char) end
+            if not disposed and char and Container.Parent and not Library.Unloaded and (not OriginalModel or not OriginalModel.Parent) then ViewModel(char) end
         end
         update(LP.Character)
-        Library:Connection(LP.CharacterAdded,function(char) task.defer(update,char) end)
+        trackView(LP.CharacterAdded,function(char) task.defer(update,char) end)
 	end);
 	if Opts.Tooltip then Library:Tooltip(Container, Opts.Tooltip) end;
 	if Opts.Dependency and typeof(Opts.Dependency.OnChange) == "function" then
 		Opts.Dependency:OnChange(function(S) Container.Visible = S end);
 	end;
 	local Obj = { Container = Container, Viewport = Viewport, Settings = Settings };
+    Obj._CancelPointer=clearPointer
+    Obj._DisposePreview=disposePreview
 	function Obj:Get(Key) return Settings[Key] end;
 	function Obj:Set(Key, Value, Alpha)
 		local Cur = Settings[Key];
@@ -7767,6 +7816,283 @@ end;
 function Library:GetESP()
 	return self._ESPModule;
 end;
+-- XoneScriptK / desktop preview 1.0
+-- Desktop-only satellite. Both ScreenGuis share the same safe-area origin.
+local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
+    local obj={Gui=Gui,Outer=Outer,Preview=Core,Container=Core.Container,Viewport=Core.Viewport,
+        Settings=Core.Settings,Destroyed=false,_Visible=false,_Floating=false,_DesktopPreview=true}
+    local connect,connections=nil,{}
+    connect=function(signal,fn)
+        local c=signal:Connect(fn); table.insert(connections,c); return c
+    end
+    local host,mainMove,mainDestroy,manual,dragging,initialPos
+    local scale=Library:CreateInstance('UIScale',{Parent=Outer,Name='PreviewScale',Scale=1})
+    local dock=Library:CreateInstance('TextButton',{
+        Name='Dock',Parent=Outer,Position=UDim2.new(1,-57,0,4),Size=UDim2.fromOffset(51,26),
+        AutoButtonColor=false,Text='Float',TextSize=12,TextColor3=Color3.fromHex('B9B9B9'),
+        BackgroundTransparency=1,BorderSizePixel=0,ZIndex=7,Visible=false})
+    obj.DockButton=dock; obj.Header=TitleLbl
+    TitleLbl.Name='DragTitle'; TitleLbl.Active=true
+    TitleLbl.TextTruncate=Enum.TextTruncate.AtEnd
+    TitleLbl.Position=UDim2.fromOffset(7,3);TitleLbl.Size=UDim2.new(1,-66,0,30)
+    local function remove(list,value)
+        local i=list and table.find(list,value)
+        if i then table.remove(list,i) end
+    end
+    local function visible()
+        return obj._Visible and not obj.Destroyed and not Library.Unloaded and Gui.Parent~=nil
+    end
+    local function safeScale(vp,mult)
+        return math.max(0.001,math.min(mult,math.max(1,vp.X-16)/Width,math.max(1,vp.Y-16)/Height))
+    end
+    local gap=8
+    local pad=7
+    local function setScale(s)
+        if scale.Scale~=s then scale.Scale=s end
+        obj._Scale=s
+    end
+    local function place(x,y,vp)
+        local w,h=Width*obj._Scale,Height*obj._Scale
+        x=math.clamp(x,pad,math.max(pad,vp.X-pad-w))
+        y=math.clamp(y,pad,math.max(pad,vp.Y-pad-h))
+        x,y=math.round(x),math.round(y)
+        local position=Outer.Position
+        if position.X.Offset~=x or position.Y.Offset~=y then Outer.Position=UDim2.fromOffset(x,y) end
+    end
+    -- Give the preview its own rectangle. Automatic space constraints are
+    -- temporary and never overwrite the user's saved main-window dimensions.
+    function obj:_Reserve(vp,s,w,h,minW,minH)
+        if not visible() or self._Floating or not host then return s,w,h end
+        local uw,uh=math.max(1,vp.X-20),math.max(1,vp.Y-22)
+        local ps=safeScale(vp,s)
+        local horizontal=(uw-gap)/(minW+Width)
+        local vertical=(uh-gap)/(minH+Height)
+        -- Prefer side-by-side on monitors; stack on narrow, tall PC windows.
+        local stack=vp.Y>vp.X and (uw-Width*ps-gap<490*s) and vertical>horizontal
+        local limit=stack and vertical or horizontal
+        if vp.X<16+gap or vp.Y<16+gap then limit=0.001 end
+        if s>limit then
+            local desired=stack and Height or Width
+            local available=(stack and uh or uw)-gap-(stack and minH or minW)*s
+            if available/desired>=0.76 then ps=math.min(ps,available/desired)
+            else s=math.min(s,math.max(0.001,limit));ps=math.min(s,ps) end
+        end
+        self._Stack=stack
+        setScale(ps)
+        if stack then h=math.min(h,(uh-gap-Height*ps)/s)
+        else w=math.min(w,(uw-gap-Width*ps)/s) end
+        return s,w,h
+    end
+    local busy=false
+    local savedPosition
+    function obj:_Place()
+        if busy or not visible() then return end
+        local vp=Library:_View(host and host.Gui or Gui)
+        if not host or self._Floating then
+            setScale(safeScale(vp,Library._UIScaleValue or 1))
+            local m=manual or Vector2.new(vp.X-Width*self._Scale-pad,pad)
+            self._Side='floating'; place(m.X,m.Y,vp);return
+        end
+        if not self._Scale or not host._Layout or host.Destroyed then return end
+        local main=host.Outer;local p=main.Position;local spec=host._Layout
+        local w,h=spec.W*spec.Scale,spec.H*spec.Scale
+        local pw,ph=Width*self._Scale,Height*self._Scale
+        local left=p.X.Scale*vp.X+p.X.Offset-w/2
+        local top=p.Y.Scale*vp.Y+p.Y.Offset-h/2
+        local vx,vy=left,top
+        local x,y=left,top
+        local function choose(start,length,total,foot,near,far)
+            local before=start-pad-gap
+            local after=total-start-length-pad-gap
+            local canNear=before+0.5>=foot
+            local canFar=after+0.5>=foot
+            local useNear=canNear and (not canFar or self._Side==near)
+            if not canFar and not canNear then
+                useNear=before>after+1 or (math.abs(before-after)<=1 and self._Side==near)
+            end
+            if useNear then
+                self._Side=near
+                start=math.max(start,pad+gap+foot)
+                return start,start-gap-foot
+            end
+            self._Side=far
+            start=math.min(start,total-pad-length-gap-foot)
+            return start,start+length+gap
+        end
+        if self._Stack then
+            y,vy=choose(top,h,vp.Y,ph,'above','below')
+        else
+            x,vx=choose(left,w,vp.X,pw,'left','right')
+        end
+        if math.abs(x-left)>0.51 or math.abs(y-top)>0.51 then
+            busy=true
+            main.Position=UDim2.new(p.X.Scale,math.round(p.X.Offset+x-left),p.Y.Scale,math.round(p.Y.Offset+y-top))
+            busy=false
+        end
+        place(vx,vy,vp)
+    end
+    function obj:_ResizeRoom(left,top,vp)
+        if not visible() or self._Floating then return vp.X,vp.Y end
+        local x,y=vp.X,vp.Y
+        if self._Side=='right' then x=math.min(x,vp.X-pad-gap-Width*self._Scale) end
+        if self._Side=='below' then y=math.min(y,vp.Y-pad-gap-Height*self._Scale) end
+        return x,y
+    end
+    function obj:_UserResize()
+        if visible() then savedPosition=nil end
+    end
+    local function placeAgain()
+        if host and not host.Destroyed and host.Gui.Parent and not Library.Unloaded then host._RefitScale() end
+        obj:_Place()
+    end
+    local function restoreMain()
+        if savedPosition and host and not host.Destroyed and host.Outer.Parent then
+            busy=true; host.Outer.Position=savedPosition; busy=false
+        end
+        savedPosition=nil
+    end
+    function obj:SetFloating(state)
+        if self.Destroyed then return end
+        state=state==true
+        if state==self._Floating then return end
+        self._Floating=state
+        if state then
+            manual=Vector2.new(Outer.Position.X.Offset,Outer.Position.Y.Offset)
+            restoreMain()
+        else
+            if host then savedPosition=host.Outer.Position end
+            manual=nil; self._Side=nil
+        end
+        dock.Text=state and 'Dock' or 'Float'
+        placeAgain()
+    end
+    function obj:ResetDock()
+        manual=nil;self._Floating=false;self._Side=nil;savedPosition=nil
+        dock.Text='Float';placeAgain()
+    end
+    local function release()
+        if Library._Moving==Outer then Library._Moving=nil end
+        dragging,initialPos=nil,nil
+    end
+    function obj:SetVisible(state)
+        if self.Destroyed then return end
+        state=state==true
+        if state==self._Visible then return end
+        self._Visible=state
+        if state then
+            if host and not self._Floating then savedPosition=host.Outer.Position end
+            Gui.Enabled=true;Outer.Interactable=true
+            placeAgain()
+        else
+            release();Outer.Interactable=false
+            Core:_CancelPointer()
+            restoreMain()
+            if host and not host.Destroyed and host.Gui.Parent then host._RefitScale() end
+        end
+        Library:_Motion(Outer,state and 0.20 or 0.14,{GroupTransparency=state and 0 or 1},function()
+            if not obj.Destroyed and not obj._Visible then Gui.Enabled=false end
+        end)
+    end
+    function obj:_RefreshBinding()
+        if self.Destroyed or not self._BoundWindow then return end
+        local win=self._BoundWindow
+        local ok=win.Visible==true and not win.Destroyed
+        if ok and self._BoundTab then
+            local active=win.ActiveTab
+            ok=active~=nil and (self._ExactTab and active==self._ExactTab or not self._ExactTab and
+               string.find(string.lower(active.Name),self._BoundTab,1,true)~=nil)
+        end
+        self:SetVisible(ok)
+    end
+    local function unbind()
+        if mainMove then mainMove:Disconnect(); mainMove=nil end
+        if mainDestroy then mainDestroy:Disconnect();mainDestroy=nil end
+        if host and host._PreviewDock==obj then host._PreviewDock=nil end
+        if obj._BoundWindow then remove(obj._BoundWindow._Satellites,obj) end
+        obj._BoundWindow=nil;host=nil
+    end
+    function obj:PositionNextTo(win)
+        if self.Destroyed or not win or not win.Outer then return self end
+        if host==win and not self._Floating then placeAgain();return self end
+        if host~=win then
+            local previous=self._BoundWindow
+            unbind();host=win;host._PreviewDock=self
+            mainMove=host.Outer:GetPropertyChangedSignal('Position'):Connect(function()
+                if not visible() or busy or obj._Floating or host._Fitting then return end
+                if Library._Moving==host.Outer or Library._Moving==host.ResizeGrip then savedPosition=nil end
+                obj:_Place()
+            end)
+            mainDestroy=host.Gui.Destroying:Connect(function() obj:Destroy() end)
+            if previous then self:SyncWithWindow(win) end
+        end
+        dock.Visible=true;self:ResetDock();return self
+    end
+    function obj:SyncWithWindow(win)
+        if self.Destroyed or not win then return self end
+        if self._BoundWindow and self._BoundWindow~=win then remove(self._BoundWindow._Satellites,self) end
+        self._BoundWindow=win
+        win._Satellites=win._Satellites or {}
+        if not table.find(win._Satellites,self) then table.insert(win._Satellites,self) end
+        self:_RefreshBinding();return self
+    end
+    function obj:SyncWithTab(win,tab)
+        self._ExactTab=type(tab)=='table' and tab or nil
+        self._BoundTab=string.lower(tostring(self._ExactTab and self._ExactTab.Name or tab or ''))
+        return self:SyncWithWindow(win)
+    end
+    function obj:Destroy()
+        if self.Destroyed then return end
+        self.Destroyed=true;self._Visible=false;release();restoreMain()
+        local old=host;unbind()
+        for _,c in ipairs(connections) do c:Disconnect() end
+        table.clear(connections)
+        Library:_FinishMotion(false,Gui);Core:_DisposePreview()
+        remove(Library._SatelliteWindows,self);remove(Library._MobileRegistry,Gui)
+        if Library._PreviewWindow==self then Library._PreviewWindow=nil end
+        Gui:Destroy()
+        if old and not old.Destroyed and old.Gui.Parent and not Library.Unloaded then old._RefitScale() end
+    end
+    for _,method in ipairs({'Get','Set','Update','SetText','ViewModel','Refresh','SyncFromESP'}) do
+        obj[method]=function(self,...)
+            if not self.Destroyed then return Core[method](Core,...) end
+        end
+    end
+    local UT=Enum.UserInputType
+    connect(TitleLbl.InputBegan,function(i)
+        if not visible() or Library._Moving or Library.CantDragForced or Library._ControlGesture then return end
+        if i.UserInputType~=UT.MouseButton1 and i.UserInputType~=UT.Touch then return end
+        dragging=i; initialPos={point=i.Position,x=Outer.Position.X.Offset,y=Outer.Position.Y.Offset}
+        Library._Moving=Outer
+    end)
+    connect(UserInputService.InputChanged,function(i)
+        if not dragging then return end
+        if dragging.UserInputType==UT.Touch then if dragging~=i then return end
+        elseif i.UserInputType~=UT.MouseMovement then return end
+        if not visible() or Library.CantDragForced or i.UserInputState==Enum.UserInputState.Cancel then release();return end
+        local d=i.Position-initialPos.point
+        if not obj._Floating and d.X*d.X+d.Y*d.Y<16 then return end
+        obj:SetFloating(true)
+        manual=Vector2.new(initialPos.x+d.X,initialPos.y+d.Y)
+        obj:_Place()
+        manual=Vector2.new(Outer.Position.X.Offset,Outer.Position.Y.Offset)
+    end)
+    connect(UserInputService.InputEnded,function(i)
+        if dragging and (i==dragging or (dragging.UserInputType==UT.MouseButton1 and i.UserInputType==UT.MouseButton1)) then release() end
+    end)
+    if UserInputService.WindowFocusReleased then connect(UserInputService.WindowFocusReleased,release) end
+    connect(Gui:GetPropertyChangedSignal('AbsoluteSize'),function() release();obj:_Place() end)
+    connect(dock.Activated,function() obj:SetFloating(not obj._Floating) end)
+    connect(dock.MouseEnter,function() dock.TextColor3=Library.Accent end)
+    connect(dock.MouseLeave,function() dock.TextColor3=Color3.fromHex('B9B9B9') end)
+    Library._SatelliteWindows=Library._SatelliteWindows or {};table.insert(Library._SatelliteWindows,obj)
+    Library._PreviewWindow=obj
+    local win=Opts.Window or Library.CurrentlyOpen
+    if win and Opts.BindTab and Opts.BindTab~=true then
+        obj:SyncWithTab(win,Opts.BindTab)
+    elseif Opts.Visible~=false then obj:SetVisible(true) end
+    return obj
+end
+
 function Library:PreviewWindow(Opts)
 	Opts = typeof(Opts) == "table" and Opts or {};
 	local Title  = tostring(Opts.Title or "Preview");
@@ -7784,11 +8110,12 @@ function Library:PreviewWindow(Opts)
 	local Gui = self:CreateInstance("ScreenGui", {
 		Name           = "PreviewGui";
 		Parent         = (gethui and gethui()) or CoreGui;
-		IgnoreGuiInset = true;
+		IgnoreGuiInset = IsMobilePlatform;
+        Enabled = IsMobilePlatform; DisplayOrder = IsMobilePlatform and 0 or 46;
 		ResetOnSpawn   = false;
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
 	});
-	local Outer = self:CreateInstance("Frame", {
+	local Outer = self:CreateInstance(IsMobilePlatform and "Frame" or "CanvasGroup", {
 		Name             = "Outer";
 		Parent           = Gui;
 		Position         = MobilePos or UDim2.fromOffset(0, 0);
@@ -7849,13 +8176,17 @@ function Library:PreviewWindow(Opts)
 		TextYAlignment         = Enum.TextYAlignment.Center;
 	});
 	if ProggyCleanFont then TitleLbl.FontFace = ProggyCleanFont end;
-	self:Draggable(Outer,TitleLbl);
+	if IsMobilePlatform then self:Draggable(Outer,TitleLbl) end
 	local Core = self:_BuildPreview(Outer, {
-		Height  = Height;
+		Height  = IsMobilePlatform and Height or math.max(1,math.min(Width-14,Height-43));
 		Size    = UDim2.new(1, -10, 1, -39);
 		Enabled = Opts.Enabled;
 	});
 	Core.Container.Position = UDim2.new(0, 5, 0, 34);
+    if not IsMobilePlatform then
+        Outer.Active=true; Outer.Interactable=false; Outer.GroupTransparency=1
+        return desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
+    end
 	local FadeOriginals = nil;
 	local ActiveFade = nil;
 	local function CaptureFade()
@@ -9636,6 +9967,10 @@ do
 	Library._UIScaleNodes = {};
 	local function ApplyScale(N)
 		MobileUIScaleValue = N;
+        local control=Library._ScaleControl
+        if control and control._SyncScale and control.Container.Parent then
+            control:_SyncScale(math.clamp(math.round(N*20)*5,50,300))
+        end
 		for _, Node in ipairs(Library._UIScaleNodes) do
 			if Node and Node.Parent then
                 local f=Node.Parent
@@ -9646,9 +9981,15 @@ do
 		-- 自己管缩放的窗口（主菜单）在这里跟随 UI Scale 重新适配
 		for _, Fn in ipairs(Library._UIScaleHooks or {}) do pcall(Fn, N) end;
 	end;
-	local function ComputeAutoScale()
-		return 1;
-	end;
+    local function ComputeAutoScale()
+        if IsMobilePlatform then return 1 end
+        local cam=Workspace.CurrentCamera; local vp=cam and cam.ViewportSize
+        if not vp then return 1 end
+        local high=math.min(vp.X/1920,vp.Y/1080)
+        return math.clamp(math.round((1+math.max(0,high-1)*0.75)*20)/20,1,1.75)
+    end
+    Library._UIScaleValue=ComputeAutoScale()
+    MobileUIScaleValue=Library._UIScaleValue
 	function Library:SetUIScale(N)
 		N = tonumber(N) or 1;
 		Library._UIScaleAuto  = false;
@@ -9696,7 +10037,7 @@ do
 	local function AttachScale(Gui)
 		-- 主菜单窗口自己用 AnimScale 做「设计尺寸 -> 视口自适应」缩放，
 		-- 不再叠加第二层 UIScale（两个 UIScale 在同一节点上行为不确定）
-		if Gui.Name == "MobileMenuButton" or Gui.Name == "XoneScriptKTallWindow" or Gui.Name=="XoneScriptKContextMenus" then return end;
+		if (Gui.Name=="PreviewGui" and not IsMobilePlatform) or Gui.Name == "MobileMenuButton" or Gui.Name == "XoneScriptKTallWindow" or Gui.Name=="XoneScriptKContextMenus" then return end;
 		local Conn;
 		Conn = Gui.ChildAdded:Connect(function(Child)
 			if not Child:IsA("GuiObject") then return end;
@@ -9725,6 +10066,7 @@ do
 	end;
     local function ClampFrameIntoViewport(frame)
         if not frame or not frame.Parent or not frame:IsA('GuiObject') then return end
+        if frame.Parent.Name=='PreviewGui' and not IsMobilePlatform then return end
         if frame.Parent.Name=='XoneScriptKTallWindow' then return end
         if frame.AbsoluteSize.X<=0 or frame.AbsoluteSize.Y<=0 then return end
         frame.Position=Library:_BoundPosition(frame,frame.Position)
@@ -9740,20 +10082,25 @@ do
 			end;
 		end;
 	end;
-	local Cam = Workspace.CurrentCamera;
-	if Cam then
-		Library:Connection(Cam:GetPropertyChangedSignal("ViewportSize"), function()
-			task.defer(function()
-				if Library._UIScaleAuto then
-					Library._UIScaleValue = ComputeAutoScale();
-					ApplyScale(Library._UIScaleValue);
-				end;
-				ClampAllWindows();
-				local Btn = Library.MobileMenuButton;
-				if Btn then Btn:Snap() end;
-			end);
-		end);
-	end;
+    local monitorLink
+    local function screenChanged()
+        task.defer(function()
+            if Library.Unloaded then return end
+            if Library._UIScaleAuto then Library._UIScaleValue=ComputeAutoScale() end
+            ApplyScale(Library._UIScaleValue)
+            ClampAllWindows()
+            local buttons=Library.MobileMenuButton
+            if buttons then buttons:Snap() end
+        end)
+    end
+    local function changeMonitor()
+        if monitorLink then monitorLink:Disconnect() end
+        local cam=Workspace.CurrentCamera
+        monitorLink=cam and cam:GetPropertyChangedSignal('ViewportSize'):Connect(screenChanged)
+    end
+    changeMonitor()
+    Library:Connection(Workspace:GetPropertyChangedSignal('CurrentCamera'),function() changeMonitor(); screenChanged() end)
+    Library:OnUnload(function() if monitorLink then monitorLink:Disconnect() end end)
 	function Library:_SyncMobileMenuButton()
 		local Btn = self.MobileMenuButton;
 		if not (Btn and Btn.Gui) then return end;
