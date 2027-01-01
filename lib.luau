@@ -4627,13 +4627,19 @@ end;
 	end;
 	return SecRef;
 end;
--- Mini strip: its own ScreenGui stays usable while the main menu and the
--- associated Preview are closed. The original window is never rebuilt.
-local function createMiniStrip(win, opts, titleLabel, touch)
+-- Compact, independent surface; shared font, theme and flow clock.
+local function refreshMiniBrand()
+    if Library.Unloaded then return end
+    for _,win in ipairs(Library._Windows or {}) do
+        if win.Minimized and win.Mini then win.Mini:SyncIcon() end
+    end
+end
+local function createMiniStrip(win,opts,titleLabel,touch)
     local offset,rect,hex=UDim2.fromOffset,UDim2.new,Color3.fromHex
+    local white,muted=hex('FFFFFF'),hex('AAAAAA')
     local function make(cls,parent,props)
         props.Parent=parent
-        if cls=='Frame' or cls=='CanvasGroup' or cls=='TextButton' or cls=='TextLabel' then
+        if cls=='Frame' or cls=='CanvasGroup' or cls=='TextButton' or cls=='TextLabel' or cls=='ImageLabel' then
             props.BorderSizePixel=0
             if not props.BackgroundColor3 then props.BackgroundTransparency=1 end
         end
@@ -4643,54 +4649,85 @@ local function createMiniStrip(win, opts, titleLabel, touch)
         Name='XoneScriptKMini',DisplayOrder=65,Enabled=false,IgnoreGuiInset=false,
         ResetOnSpawn=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,
     })
+    local touchSize=touch or UserInputService.TouchEnabled
+    local height=touchSize and 52 or 46
+    local actionW=touchSize and 44 or 36
+    local reserve=2*actionW+5
     local root=make('CanvasGroup',gui,{Name='MiniBar',Active=true,Interactable=false,
-        Size=offset(220,52),BackgroundColor3=hex('0C1326'),GroupTransparency=1})
-    make('UICorner',root,{CornerRadius=UDim.new(0,7)})
-    make('UIStroke',root,{Color=hex('222A40'),Thickness=1,Transparency=0.42,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+        Size=offset(232,height),BackgroundColor3=hex('050505'),GroupTransparency=1})
     local scaleNode=make('UIScale',root,{Scale=1})
-    local height=52
-    local actionW=(touch or UserInputService.TouchEnabled) and 42 or 36
-    local reserve=2*actionW+6
-    local drag=make('Frame',root,{Name='DragArea',Active=true,Size=rect(1,-reserve,1,0)})
-    local caption=make('TextLabel',drag,{
-        Name='Title',Text='',Font=Enum.Font.GothamMedium,TextSize=16,
-        TextColor3=hex('F0EFF6'),TextTruncate=Enum.TextTruncate.AtEnd,
-        TextXAlignment=Enum.TextXAlignment.Left,Position=offset(16,0),Size=rect(1,-19,1,0),
-    })
-    local function piece(parent,x,y,w,h,c,rotation,z)
+    local surface=make('Frame',root,{Name='Surface',Position=offset(1,1),Size=rect(1,-2,1,-2),BackgroundColor3=white})
+    make('UIGradient',surface,{Rotation=90,Color=NewColorSequence({
+        NewColorSequenceKeypoint(0,hex('1F1F1F')),NewColorSequenceKeypoint(.58,hex('151515')),
+        NewColorSequenceKeypoint(1,hex('0E0E0E'))})})
+    local border=make('UIStroke',surface,{Color=hex('494949'),Thickness=1,LineJoinMode=Enum.LineJoinMode.Miter,
+        ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+    local edge=make('Frame',root,{Name='TopLine',Position=offset(1,1),Size=rect(1,-2,0,2),BackgroundColor3=white,ZIndex=6})
+    local flow=Library:_FlowLine(edge)
+    local glow=make('Frame',root,{Name='TopLight',Position=offset(2,3),Size=rect(1,-4,0,9),BackgroundColor3=white,ZIndex=1})
+    make('UIGradient',glow,{Rotation=90,Transparency=NewNumberSequence({
+        NewNumberSequenceKeypoint(0,0.941),NewNumberSequenceKeypoint(1,1)})})
+    local drag=make('Frame',root,{Name='DragArea',Active=true,Size=rect(1,-reserve,1,0),ZIndex=2})
+    local icon=make('ImageLabel',drag,{Name='WatermarkIcon',Size=offset(24,24),AnchorPoint=Vector2.new(0,.5),
+        Position=rect(0,12,.5,1),ScaleType=Enum.ScaleType.Fit,Image='',ImageColor3=white,Active=false,Visible=false})
+    local function text(name,color,sz)
+        return make('TextLabel',drag,{Name=name,Text='',TextSize=sz,TextColor3=color,
+            TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left,
+            TextYAlignment=Enum.TextYAlignment.Center,Active=false})
+    end
+    local caption=text('Title',hex('F7F7F7'),16)
+    local path=text('Location',hex('ABABAB'),12)
+    local divider=make('Frame',root,{Name='Divider',BackgroundColor3=hex('393939'),
+        Position=rect(1,-reserve,0,11),Size=rect(0,1,1,-20),ZIndex=3})
+    local function piece(parent,x,y,w,h,rotation)
         return make('Frame',parent,{AnchorPoint=Vector2.new(.5,.5),Position=offset(x,y),
-            Size=offset(w,h),BackgroundColor3=hex(c),Rotation=rotation or 0,ZIndex=z or 1,Active=false})
+            Size=offset(w,h),BackgroundColor3=muted,Rotation=rotation or 0,Active=false})
     end
-    local function action(name,x)
-        local b=make('TextButton',root,{Name=name,Position=rect(1,x,0,0),Size=offset(actionW,height),
-            BackgroundColor3=hex('FFFFFF'),BackgroundTransparency=1,AutoButtonColor=false,Text='',ZIndex=2})
-        local glyph=make('Frame',b,{Name='Glyph',AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=offset(16,16)})
-        local function highlight(on)
-            if win.Destroyed or not gui.Enabled then return end
-            Library:_Motion(b,.12,{BackgroundTransparency=on and .93 or 1})
-            for _,v in ipairs(glyph:GetChildren()) do
-                Library:_Motion(v,.12,{BackgroundColor3=on and hex('FFFFFF') or hex('A39FB1')})
-            end
-        end
-        b.MouseEnter:Connect(function() if not touch then highlight(true) end end)
-        b.MouseLeave:Connect(function() highlight(false) end)
-        return b,glyph
-    end
-    local restore,corners=action('Restore',-reserve)
-    local close,cross=action('Close',-actionW-6)
-    for _,dx in ipairs({-1,1}) do
-        for _,dy in ipairs({-1,1}) do
-            piece(corners,8+dx*5,8+dy*7,6,2,'A39FB1')
-            piece(corners,8+dx*7,8+dy*5,2,6,'A39FB1')
-        end
-    end
-    piece(cross,8,8,18,2,'A39FB1',45)
-    piece(cross,8,8,18,2,'A39FB1',-45)
-    local api={Gui=gui,Root=root,Title=caption,Restore=restore,Close=close,Drag=drag}
-    local links,positions={},{}
+    local api={Gui=gui,Root=root,Title=caption,Location=path,Drag=drag,Icon=icon}
+    local links,positions,iconLinks={},{},{}
     local pointer,lastScreen,lastSlot,shown,removed
     local function bind(signal,fn) table.insert(links,signal:Connect(fn)) end
+    local function action(name,x,isRestore)
+        local b=make('TextButton',root,{Name=name,Position=rect(1,x,0,3),Size=offset(actionW,height-5),
+            AutoButtonColor=false,Active=true,Text='',ZIndex=4})
+        local pad=make('Frame',b,{Name='Feedback',Position=offset(3,4),Size=rect(1,-6,1,-8),
+            BackgroundColor3=white,BackgroundTransparency=1,ZIndex=1,Active=false})
+        local glyph=make('Frame',b,{Name='Glyph',AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
+            Size=offset(16,16),Active=false,ZIndex=2})
+        if isRestore then
+            for _,dx in ipairs({-1,1}) do
+                for _,dy in ipairs({-1,1}) do
+                    piece(glyph,8+dx*4.5,8+dy*6,5,2)
+                    piece(glyph,8+dx*6,8+dy*4.5,2,5)
+                end
+            end
+        else
+            piece(glyph,8,8,16,2,45);piece(glyph,8,8,16,2,-45)
+        end
+        local hover,down=false,false
+        local function paint(snap)
+            if removed or not shown then return end
+            local dt=snap and 0 or down and .07 or .13
+            local color=(down or hover) and white or isRestore and hex('DEDEDE') or muted
+            Library:_Motion(pad,dt,{BackgroundTransparency=down and .84 or hover and .92 or 1})
+            for _,v in ipairs(glyph:GetChildren()) do Library:_Motion(v,dt,{BackgroundColor3=color}) end
+        end
+        bind(b.MouseEnter,function() if not touch then hover=true;paint() end end)
+        bind(b.MouseLeave,function() hover=false;down=false;paint() end)
+        local function press(i,value)
+            if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+                down=value;paint()
+            end
+        end
+        bind(b.InputBegan,function(i) press(i,true) end)
+        bind(b.InputEnded,function(i) press(i,false) end)
+        return b,function() hover=false;down=false;paint(true) end
+    end
+    local restore,resetRestore=action('Restore',-reserve,true)
+    local close,resetClose=action('Close',-actionW-5,false)
+    api.Restore,api.Close=restore,close
     local function stop()
+        if pointer and not removed then Library:_Motion(border,.14,{Color=hex('494949')}) end
         pointer=nil
         if Library._Moving==root then Library._Moving=nil; Library.IsDragging=false end
     end
@@ -4704,37 +4741,106 @@ local function createMiniStrip(win, opts, titleLabel, touch)
         local p=root.Position
         positions[lastSlot]=Vector2.new(p.X.Offset/math.max(1,lastScreen.X-api.Width),p.Y.Offset/math.max(1,lastScreen.Y-api.Height))
     end
+    local function location()
+        local p=win._ActivePage
+        local tab=win.ActiveTab
+        local a=p and p.Name or ''
+        local b=tab and (tab.Label and tab.Label.Text or tab.Name) or ''
+        if a=='' then return b end
+        if b=='' or a==b then return a end
+        return a..'  /  '..b
+    end
+    local function estimate(value,unit)
+        local length=0
+        for _,c in utf8.codes(value) do
+            length+=c>=0x2E80 and unit*2 or unit
+            if length>200 then break end
+        end
+        return length
+    end
     local function fit()
         if removed or not shown then return end
         local vp=Library:_View(gui)
         local slot=vp.X<vp.Y and 'portrait' or 'landscape'
         local title=tostring(opts.MiniTitle or titleLabel.Text)
-        local chars=utf8.len(title) or #title
-        local width=math.clamp(16+math.min(chars,32)*9+reserve+10,149,285)
-        local uiScale=math.clamp(tonumber(Library._UIScaleValue) or 1,touch and 1 or .85,touch and 1.35 or 1.75)
+        local where=location()
+        local left=icon.Visible and 46 or 14
+        local textWidth=math.clamp(math.ceil(math.max(estimate(title,7.5),estimate(where,5.6)))+8,96,186)
+        local width=left+textWidth+reserve+10
+        local uiScale=math.clamp(tonumber(Library._UIScaleValue) or 1,touchSize and 1 or .90,touchSize and 1.35 or 1.75)
         local target=math.max(.01,math.min(uiScale,(vp.X-16)/width,(vp.Y-16)/height))
         if vp~=lastScreen or api.Width~=width*target then stop() end
         lastScreen,lastSlot=vp,slot
         api.Width,api.Height=width*target,height*target
-        caption.Text=title
         root.Size=offset(width,height)
         scaleNode.Scale=target
+        caption.Text=title;path.Text=where;path.Visible=where~=''
+        caption.Position=rect(0,left,.5,where~='' and -16 or -8)
+        caption.Size=offset(textWidth,18)
+        path.Position=rect(0,left,.5,2);path.Size=offset(textWidth,15)
         local pos=positions[slot]
         local freeX,freeY=vp.X-api.Width,vp.Y-api.Height
         local x,y=freeX/2,math.min(20,freeY*.15)
         if pos then
             x,y=pos.X*freeX,pos.Y*freeY
         elseif touch and x<90 then
-            -- Keep clear of the two original left-side phone buttons.
             if freeX>=100 then x=freeX-10 else y=math.max(86,math.floor(vp.Y*.075)+42) end
         end
         root.Position=clamp(x,y)
+    end
+    -- Share the HUD's resolved image, not a duplicate download or a copy of its text.
+    -- Hiding the HUD does not disable the mini logo. Explicit SetIcon(false) does.
+    local boundLogo
+    local function detachIcon()
+        for _,c in ipairs(iconLinks) do c:Disconnect() end
+        table.clear(iconLinks);boundLogo=nil
+    end
+    local function imageAsset(source)
+        if type(source)=='number' then return 'rbxassetid://'..tostring(source) end
+        if type(source)~='string' or source=='' then return nil end
+        if source:match('^%d+$') then return 'rbxassetid://'..source end
+        if source:match('^rbxasset') or source:match('^rbxthumb://') or source:match('^rbxgameasset://') then return source end
+        -- Do not block the menu on an HTTP request. Library:Watermark and
+        -- Library:SetLogo already resolve URL/file inputs before we see them.
+        return nil
+    end
+    local function syncImage()
+        if removed or not shown then return end
+        local uri,tint,alpha=nil,white,0
+        if opts.MiniIcon~=nil then
+            uri=imageAsset(opts.MiniIcon)
+        elseif boundLogo and boundLogo.Parent then
+            if boundLogo.Visible then
+                uri=boundLogo.Image;tint=boundLogo.ImageColor3;alpha=boundLogo.ImageTransparency
+            end
+        elseif Library._CustomLogo~=false then
+            uri=Library._MiniResolvedLogo or imageAsset(Library._CustomLogo) or Library.DefaultLogo
+        end
+        local has=type(uri)=='string' and uri~='' and alpha<1
+        local resize=icon.Visible~=has
+        icon.Image=has and uri or '';icon.ImageColor3=tint;icon.ImageTransparency=alpha;icon.Visible=has
+        if resize then fit() end
+    end
+    function api:SyncIcon()
+        if removed or not shown then return end
+        local wm=Library._Watermark
+        local current=opts.MiniIcon==nil and wm and not wm.Destroyed and wm.IconImage or nil
+        if current~=boundLogo then
+            detachIcon();boundLogo=current
+            if current then
+                for _,key in ipairs({'Image','ImageColor3','ImageTransparency','Visible'}) do
+                    table.insert(iconLinks,current:GetPropertyChangedSignal(key):Connect(syncImage))
+                end
+            end
+        end
+        syncImage()
     end
     bind(drag.InputBegan,function(i)
         local ut=i.UserInputType
         if ut~=Enum.UserInputType.Touch and ut~=Enum.UserInputType.MouseButton1 then return end
         if not shown or pointer or Library._Moving or Library.CantDragForced or Library.CanDrag==false then return end
         Library._Moving=root
+        Library:_Motion(border,.12,{Color=hex('909090')})
         pointer={owner=i,at=i.Position,pos=root.Position}
     end)
     bind(UserInputService.InputChanged,function(i)
@@ -4766,13 +4872,11 @@ local function createMiniStrip(win, opts, titleLabel, touch)
         stop()
         if state then
             gui.Enabled=true
-            fit()
-            for _,b in ipairs({restore,close}) do
-                Library:_StopMotion(b,false);b.BackgroundTransparency=1
-                for _,v in ipairs(b:FindFirstChild('Glyph'):GetChildren()) do
-                    Library:_StopMotion(v,false);v.BackgroundColor3=hex('A39FB1')
-                end
-            end
+            self:SyncIcon();fit()
+            resetRestore();resetClose()
+            flow.Offset=flowOffset()
+        else
+            detachIcon()
         end
         root.Interactable=state
         Library:_Motion(root,state and .19 or .12,{GroupTransparency=state and 0 or 1},function()
@@ -4782,6 +4886,9 @@ local function createMiniStrip(win, opts, titleLabel, touch)
     function api:Destroy()
         if removed then return end
         removed=true; shown=false;stop()
+        detachIcon()
+        local at=table.find(Library.AccentGradients,flow)
+        if at then table.remove(Library.AccentGradients,at) end
         for _,link in ipairs(links) do link:Disconnect() end
         table.clear(links);Library:_FinishMotion(false,gui)
         local index=table.find(Library._MobileRegistry,gui)
@@ -5490,6 +5597,7 @@ function Library:Window(Opts)
         Library:_DismissPopup(); Window:ClearSearch()
         if Library._CancelControlDrag then Library._CancelControlDrag() end
         Window._ActivePage=page; Window.ActiveTab=tab
+        if Window.Minimized and Window.Mini then Window.Mini:Refresh() end
         if page and tab then page.LastTab=tab end
         for _,t in ipairs(Window._Tabs) do
             local on=t==tab
@@ -6530,7 +6638,7 @@ function Library:Watermark(Opts)
 		Gui:Destroy();
 		local LogoIndex = table.find(Library._LogoInstances or {}, Logo);
 		if LogoIndex then table.remove(Library._LogoInstances, LogoIndex) end;
-		if Library._Watermark == self then Library._Watermark = nil end;
+		if Library._Watermark == self then Library._Watermark = nil; refreshMiniBrand() end;
 	end;
 	Obj.SetLogo = Obj.SetIcon;
 	Obj.SetEnabled = Obj.SetVisible;
@@ -6543,7 +6651,7 @@ function Library:Watermark(Opts)
 	Obj:SetIcon(InitialIcon);
 	Obj:SetDraggable(Opts.Draggable ~= false);
 	Obj:SetVisible(Opts.Visible ~= false);
-	if Opts._RegisterWatermark ~= false then Library._Watermark = Obj end;
+	if Opts._RegisterWatermark ~= false then Library._Watermark = Obj; refreshMiniBrand() end;
 	return Obj;
 end;
 function Library:AddWatermark(Opts) return self:Watermark(Opts) end;
@@ -11317,7 +11425,7 @@ do
 			Width = Width; Height = Height;
 			MinWidth = Opts.MinWidth; MinHeight = Opts.MinHeight;
 			Logo = Opts.Logo; Icon = Opts.Icon;
-            MiniTitle = Opts.MiniTitle;
+            MiniTitle = Opts.MiniTitle; MiniIcon = Opts.MiniIcon;
 			DisableSearch = Opts.DisableSearch; SearchPlaceholder = Opts.SearchPlaceholder; MobileFit = Opts.MobileFit;
 		});
 	end;
@@ -11327,6 +11435,9 @@ do
 	Library._CustomLogo    = Library._CustomLogo or Library.DefaultLogo;
 	function Library:_ResolveLogo(Source)
 		if Source == nil then Source = self._CustomLogo or self.DefaultLogo end;
+        if type(Source)=='number' or (type(Source)=='string' and Source:match('^%d+$')) then
+            Source='rbxassetid://'..tostring(Source)
+        end
 		if Source == false then return nil end;
 		if typeof(Source) ~= "string" then return nil end;
 		if string.match(Source, "^rbxassetid://") or string.match(Source, "^rbxthumb://") or string.match(Source, "^rbxgameasset://") then
@@ -11369,6 +11480,8 @@ do
 			end;
 		end;
 		self._LogoInstances = Alive;
+        self._MiniResolvedLogo=Asset
+        refreshMiniBrand()
 	end;
 end;
 function Library:CreateLoading(Opts)
