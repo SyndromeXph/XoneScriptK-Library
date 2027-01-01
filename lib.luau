@@ -5622,9 +5622,82 @@ function Library:Window(Opts)
         return bar
     end
     Window.PageBar=strip('PageBar',5); Window.TabBar=strip('TabBar',4)
-    local rail=ui('Frame',Content,{Name='RailLine',BackgroundColor3=line})
+    local rail=ui('Frame',Content,{Name='RailLine',BackgroundColor3=line,ZIndex=3,Active=false,Interactable=false})
+    -- XoneScriptK / two-level navigation. Decorations never own input or canvas size.
+    local Nav={}
+    do
+        local function deco(parent,name,color,z)
+            return ui('Frame',parent,{Name=name,BackgroundColor3=rgb(color),BorderSizePixel=0,
+                Active=false,Interactable=false,Selectable=false,ZIndex=z,Visible=false})
+        end
+        local pageDeck=deco(Content,'PageDeck','101010',2)
+        local tabDeck=deco(Content,'TabDeck','141414',2)
+        local seam=deco(Content,'PageDivider','363636',3)
+        local rule=deco(tabDeck,'TabBaseline','383838',2)
+        local counter=deco(Content,'TabIndex','141414',6)
+        counter.BackgroundTransparency=1
+        local function typeLabel(name,txt,x,w,c)
+            local t=label(counter,txt,12)
+            t.Name=name;t.Position=box(x,0);t.Size=rect(0,w,1,0)
+            t.TextColor3=rgb(c);t.TextXAlignment=Enum.TextXAlignment.Center
+            t.Active=false;t.Interactable=false;t.Selectable=false
+            return t
+        end
+        local number=typeLabel('Current','01',1,18,'EAEAEA')
+        local total=typeLabel('Total','02',30,18,'858585')
+        local slash=deco(counter,'Slash','636363',1)
+        slash.Visible=true;slash.Size=box(1,10);slash.Position=rect(0,24,.5,-5);slash.Rotation=20
+        Window.NavChrome={Pages=pageDeck,Tabs=tabDeck,Divider=seam,Rule=rule,Counter=counter}
+        function Nav.layout(side,pageHeight,ch,show,vertical)
+            local bar,sub=Window.PageBar,Window.TabBar
+            local top=bar.Visible and side==0
+            pageDeck.Visible=bar.Visible
+            seam.Visible=top
+            if top then
+                pageDeck.Position=box(2,0);pageDeck.Size=box(W-4,pageHeight+7)
+                seam.Position=box(2,pageHeight+7);seam.Size=box(W-4,1)
+            elseif bar.Visible then
+                pageDeck.Position=box(2,0);pageDeck.Size=box(side-2,ch)
+            end
+            tabDeck.Visible=show;rule.Visible=show
+            if not show then counter.Visible=false;return end
+            tabDeck.Position=sub.Position;tabDeck.Size=sub.Size
+            if vertical then
+                rule.Size=rect(0,1,1,0);rule.Position=rect(1,-4,0,0)
+            else
+                rule.Size=rect(1,0,0,1);rule.Position=rect(0,0,1,-3)
+            end
+        end
+        function Nav.ordinal(tab,animated)
+            local sub=Window.TabBar
+            if not tab or not sub.Visible then counter.Visible=false; return end
+            local vertical=Window._Layout.VerticalTabs
+            local items=tab.PageRef and tab.PageRef.Tabs or Window._Tabs
+            local count=#items
+            local space=vertical and sub.Size.Y.Offset-sub.CanvasSize.Y.Offset or sub.Size.X.Offset-sub.CanvasSize.X.Offset
+            local ok=count<100 and space>=(vertical and 42 or 66)
+            local changed=Nav.last~=tab
+            Nav.last=tab;counter.Visible=ok
+            if not ok then return end
+            local x,y=sub.Position.X.Offset,sub.Position.Y.Offset
+            local w,h=sub.Size.X.Offset,sub.Size.Y.Offset
+            counter.Size=box(49,18)
+            counter.Position=vertical and box(x+25,y+h-28) or box(x+w-57,y+math.floor((h-20)/2))
+            local num=tab._NavOrder or 1
+            number.Text=string.format('%02d',num); total.Text=string.format('%02d',count)
+            local tint=Library.Accent
+            number.TextColor3=ink:Lerp(tint,0.38)
+            if changed and animated and Window.Visible and not Library._ReduceAnimations then
+                number.TextTransparency=0.5
+                Library:_Motion(number,0.18,{TextTransparency=0})
+            elseif not animated then
+                Library:_StopMotion(number,false);number.TextTransparency=0
+            end
+        end
+    end
+
     local empty=label(Content,'No tabs yet',14); empty.TextColor3=muted; empty.TextXAlignment=Enum.TextXAlignment.Center
-    -- XoneScriptK / Page rail 1.0
+    -- XoneScriptK / Page rail 1.1
     -- One shared focus surface on the scroll canvas. Buttons stay fixed and
     -- clickable while the light moves; only the selected page owns the shine.
     local pageFocus=ui('Frame',Window.PageBar,{
@@ -5692,14 +5765,25 @@ function Library:Window(Opts)
         end
         selectedPage,selectionSide,selectionWidth,selectionHeight=current,side,w,h
     end
+    -- Keep the icon and caption centred as one group. TextBounds can change
+    -- once the cached font loads, so only the horizontal icon is adjusted.
+    local function rowIcon(p)
+        local w=p.Button.Size.X.Offset
+        local bounds=p.Label.TextBounds
+        local measured=bounds and bounds.X or 0
+        if measured<=0 then measured=(utf8.len(p.Name) or #p.Name)*5 end
+        local length=math.clamp(measured,0,math.max(0,w-28))
+        return rect(.5,-math.floor(length/2)-11,.5,-7)
+    end
     local function paintPage(p,active,animated)
         local side=Window._PageBarW
         local narrow=side==0
         local hover=p.Hover and not active
         local key=active and 2 or hover and 1 or 0
-        if p._pageKey==key and p._pageSide==side and p._pageTint==Library.Accent then return end
+        local w=p.Button.Size.X.Offset
+        if p._pageKey==key and p._pageSide==side and p._pageTint==Library.Accent and p._pageW==w then return end
         local dt=(animated and p._pageSide==side and Window.Visible) and (active and 0.20 or 0.15) or 0
-        p._pageKey,p._pageSide,p._pageTint=key,side,Library.Accent
+        p._pageKey,p._pageSide,p._pageTint,p._pageW=key,side,Library.Accent,w
         local icon=p.IconImage
         local compact=side>0 and side<80
         if p._iconOnly~=compact then
@@ -5707,7 +5791,8 @@ function Library:Window(Opts)
             p.Label.Visible=not (compact and icon~=nil)
             p.Label.Text=compact and not icon and Initial(p.Name) or p.Name
         end
-        local left=(narrow or compact) and 3 or icon and (side>110 and 35 or 26) or 10
+        local rowWithIcon=narrow and icon and w>=78 and (utf8.len(p.Name) or #p.Name)*6+26<=w
+        local left=rowWithIcon and 23 or (narrow or compact) and 3 or icon and (side>110 and 35 or 26) or 10
         local shift=(narrow or compact) and 0 or active and (side>110 and 4 or 3) or hover and 1 or 0
         local idle=rgb('A0A0A0')
         local col=active and Library.Accent or hover and rgb('E0E0E0') or idle
@@ -5717,40 +5802,87 @@ function Library:Window(Opts)
             Position=box(left+shift,0),Size=rect(1,-left-shift-3,1,0),TextColor3=active and ink or col
         })
         if icon then
-            icon.Visible=not narrow
-            Library:_Motion(icon,dt,{ImageColor3=col,Position=compact and rect(.5,-7,.5,-7) or rect(0,(side>110 and 11 or 6)+shift,.5,-7)})
+            icon.Visible=not narrow or rowWithIcon==true
+            local point=narrow and rowIcon(p) or compact and rect(.5,-7,.5,-7) or rect(0,(side>110 and 11 or 6)+shift,.5,-7)
+            Library:_Motion(icon,dt,{ImageColor3=col,Position=point})
         end
         Library:_Motion(p.Button,dt,{BackgroundTransparency=hover and 0.72 or 1})
     end
-    -- XoneScriptK / Tab focus 1.0
-    -- One movable, non-interactive light source in TabBar canvas coordinates.
-    -- It scrolls with the labels; never tween the hitboxes or the scroll position.
+    -- Tab focus / raised graphite surface, fine rim, luminous edge on the content side.
+    -- Only this one surface moves. The buttons, labels and mouse/touch targets stay put.
     local tabFocus=ui('Frame',Window.TabBar,{
         Name='TabFocus',Size=box(0,0),Position=box(0,0),Visible=false,
         Active=false,Interactable=false,BackgroundTransparency=1,ZIndex=1
     })
     Window.TabIndicator=tabFocus
-    local bloom=ui('Frame',tabFocus,{
-        Name='Glow',Size=full,BackgroundColor3=ink,Active=false,Interactable=false,ZIndex=1
-    })
-    local falloff=Library:CreateInstance('UIGradient',{
-        Parent=bloom,Name='Falloff',Rotation=90,
-        Transparency=NewNumberSequence({
-            NewNumberSequenceKeypoint(0,1),NewNumberSequenceKeypoint(0.38,0.975),
-            NewNumberSequenceKeypoint(0.76,0.92),NewNumberSequenceKeypoint(1,0.77)
-        })
-    })
     local beam=ui('Frame',tabFocus,{
-        Name='Beam',Size=box(0,0),BackgroundColor3=ink,Active=false,Interactable=false,ZIndex=2
+        Name='Beam',Size=box(0,0),BackgroundColor3=ink,Active=false,Interactable=false,ZIndex=4
     })
+    do
+        local function surface(parent,name,color,z)
+            return ui('Frame',parent,{Name=name,BackgroundColor3=rgb(color),Size=full,
+                BackgroundTransparency=0,Active=false,Interactable=false,Selectable=false,ZIndex=z})
+        end
+        local rim=surface(tabFocus,'TabRim','454545',1)
+        local panel=surface(rim,'Graphite','191919',1)
+        panel.Position=box(1,1);panel.Size=rect(1,-2,1,-2)
+        local bloom=surface(panel,'Glow','FFFFFF',2)
+        local wash=Library:CreateInstance('UIGradient',{
+            Parent=bloom,Name='Wash',Rotation=90,
+            Transparency=NewNumberSequence({
+                NewNumberSequenceKeypoint(0,0.971),NewNumberSequenceKeypoint(0.60,0.925),
+                NewNumberSequenceKeypoint(0.91,0.86),NewNumberSequenceKeypoint(1,0.81)
+            })
+        })
+        local penumbra=surface(beam,'Halo','FFFFFF',1)
+        local haze=Library:CreateInstance('UIGradient',{Parent=penumbra,Name='Feather',Rotation=90,
+            Transparency=NewNumberSequence({NewNumberSequenceKeypoint(0,1),
+                NewNumberSequenceKeypoint(.68,.966),NewNumberSequenceKeypoint(1,.825)})})
+        -- An interrupted switch starts at the live focus position. A new tab group or
+        -- layout axis snaps to its own coordinates instead of crossing unrelated labels.
+        function Nav.focus(w,h,vertical,tint,reflow,slide,enter)
+            if reflow then
+                tabFocus.Size=box(w,h)
+                rim.Position=box(2,2)
+                rim.Size=vertical and box(w-6,h-4) or box(w-4,h-5)
+                wash.Rotation=vertical and 0 or 90
+                haze.Rotation=wash.Rotation
+                penumbra.Position=vertical and box(-8,0) or box(0,-8)
+                penumbra.Size=vertical and rect(0,8,1,0) or rect(1,0,0,8)
+            end
+            rim.BackgroundColor3=rgb('292929'):Lerp(tint,0.15)
+            bloom.BackgroundColor3=ink:Lerp(tint,0.60)
+            beam.BackgroundColor3=tint
+            penumbra.BackgroundColor3=tint
+            local len=vertical and math.max(12,h-12) or math.max(24,w-12)
+            local function fit(length)
+                local start=math.floor(((vertical and h or w)-length)/2)
+                if vertical then return {Position=box(w-5,start),Size=box(2,length)} end
+                return {Position=box(start,h-4),Size=box(length,2)}
+            end
+            if slide and not Library._ReduceAnimations then
+                -- Retract and expand without resetting on rapid input. _Motion cancels
+                -- the old completion guard and a layout change snaps to the new axis.
+                Library:_Motion(beam,.085,fit(math.max(10,math.floor(len*.50))),function()
+                    Library:_Motion(beam,.20,fit(len))
+                end)
+            elseif enter and not Library._ReduceAnimations then
+                Library:_Motion(beam,0,fit(math.max(8,math.floor(len*.36))))
+                Library:_Motion(beam,.23,fit(len))
+            else
+                Library:_Motion(beam,0,fit(len))
+            end
+        end
+    end
     local lastTab,lastAxis,lastW,lastH,lastX,lastY
     local function alignTab(animated)
         local t=Window.ActiveTab
         local bar=Window.TabBar
         if not t or not bar.Visible or not t.Button.Visible then
             if lastTab then lastTab.Mark.Visible=false end
-            Library:_StopMotion(tabFocus,false)
-            tabFocus.Visible=false; lastTab=nil
+            Library:_StopMotion(tabFocus,false);Library:_StopMotion(beam,false)
+            tabFocus.Visible=false;lastTab=nil
+            Nav.ordinal(nil,false)
             return
         end
         local vertical=Window._Layout.VerticalTabs
@@ -5758,25 +5890,10 @@ function Library:Window(Opts)
         local pos=t.Button.Position
         local x,y=pos.X.Offset,pos.Y.Offset
         local changed=t~=lastTab
-        local reflow=vertical~=lastAxis or w~=lastW or h~=lastH
+        local reflow=vertical~=lastAxis or w~=lastW or h~=lastH or not lastTab
         local tint=Library.Accent
         if tint.R+tint.G+tint.B<0.95 then tint=ink end
-        bloom.BackgroundColor3=ink:Lerp(tint,0.40)
-        beam.BackgroundColor3=tint
         if changed and lastTab then lastTab.Mark.Visible=false end
-        if reflow or not lastTab then
-            tabFocus.Size=box(w,h)
-            falloff.Rotation=vertical and 0 or 90
-            if vertical then
-                bloom.Position=box(3,1);bloom.Size=box(w-6,h-2)
-                beam.Position=box(w-4,6);beam.Size=box(2,h-12)
-            else
-                -- Leave the final two pixels for the horizontal scrollbar.
-                local len=math.clamp(math.floor(w*0.64),36,64)
-                bloom.Position=box(3,1);bloom.Size=box(w-6,h-3)
-                beam.Position=box(math.floor((w-len)/2),h-4);beam.Size=box(len,2)
-            end
-        end
         local mark=t.Mark
         if changed or reflow then
             local g=mark:FindFirstChildOfClass('UIGradient')
@@ -5784,19 +5901,20 @@ function Library:Window(Opts)
             local off=flowOffset()
             g.Offset=vertical and Vector2.new(0,off.X) or off
         end
-        mark.Visible=true
-        tabFocus.Visible=true
-        if changed or reflow or x~=lastX or y~=lastY then
-            local canSlide=animated and Window.Visible and changed and not reflow and lastTab
-                and lastTab.PageRef==t.PageRef and lastTab.Button.Visible
-            if canSlide then
-                local p=tabFocus.Position
-                local distance=vertical and math.abs(p.Y.Offset-y) or math.abs(p.X.Offset-x)
-                local extent=vertical and bar.Size.Y.Offset or bar.Size.X.Offset
-                if distance>=extent then canSlide=false end
-            end
-            Library:_Motion(tabFocus,canSlide and 0.22 or 0,{Position=pos})
+        mark.Visible=true;tabFocus.Visible=true
+        local motion=changed and animated and Window.Visible and not Library._ReduceAnimations
+        local slide=motion and not reflow and lastTab and lastTab.PageRef==t.PageRef and lastTab.Button.Visible
+        if slide then
+            local p=tabFocus.Position
+            local distance=vertical and math.abs(p.Y.Offset-y) or math.abs(p.X.Offset-x)
+            local extent=vertical and bar.Size.Y.Offset or bar.Size.X.Offset
+            if distance>=extent then slide=false end
         end
+        Nav.focus(w,h,vertical,tint,reflow,slide,motion and not slide)
+        if changed or reflow or x~=lastX or y~=lastY or not animated then
+            Library:_Motion(tabFocus,slide and .205 or 0,{Position=pos})
+        end
+        Nav.ordinal(t,motion)
         lastTab,lastAxis,lastW,lastH,lastX,lastY=t,vertical,w,h,x,y
     end
     local function navButton(parent,name,text,isPage)
@@ -5824,10 +5942,11 @@ function Library:Window(Opts)
         if key==t._navKey and t._navAxis==vertical and t._navAccent==Library.Accent then return end
         local dt=(animate and Window.Visible and t.Button.Visible and t._navAxis==vertical) and 0.16 or 0
         t._navKey,t._navAxis,t._navAccent,t._paintedActive=key,vertical,Library.Accent,active
-        local color=active and ink or hover and rgb('DCDCDC') or rgb('999999')
-        local lift=active and (vertical and 0 or -1) or 0
-        Library:_Motion(t.Label,dt,{TextColor3=color,Position=box(0,lift)})
-        Library:_Motion(t.Button,dt,{BackgroundTransparency=hover and 0.78 or 1})
+        local color=active and ink or hover and rgb('E1E1E1') or rgb('ACACAC')
+        local lift=not vertical and (active and -2 or -1) or 0
+        local nudge=vertical and (active and 2 or hover and 1 or 0) or 0
+        Library:_Motion(t.Label,dt,{TextColor3=color,Position=box(nudge,lift)})
+        Library:_Motion(t.Button,dt,{BackgroundTransparency=hover and 0.74 or 1})
     end
     local function paintNav(animated)
         placeSelection(animated)
@@ -5865,6 +5984,8 @@ function Library:Window(Opts)
             local off=(k-1)*((vertical and itemH or itemW)+4)
             v.Button.Position=vertical and box(0,off) or box(off,0)
             v.Button.Size=box(itemW,itemH)
+            v._NavOrder=k
+            if v.Divider then v.Divider.Visible=not vertical and k<#list end
             if v==selected then
                 if scroll>off then scroll=off elseif off+(vertical and itemH or itemW)>scroll+length then
                     scroll=off+(vertical and itemH or itemW)-length
@@ -5914,6 +6035,7 @@ function Library:Window(Opts)
                 reveal(sub,tabs,false,width,row,tw,row,Window.ActiveTab); y+=row+3
             end
         end
+        Nav.layout(side,pageHeight,ch,show,vertical)
         local pageW,pageH=W-x-inset,ch-y
         Window.Compact=pageW<470
         Window._Layout={W=W,H=H,Scale=scale,PageW=pageW,PageH=pageH,Top=y,Left=x,Side=side,Stacked=Window.Compact,VerticalTabs=vertical,HasSub=show,FooterH=footH}
@@ -6079,6 +6201,16 @@ function Library:Window(Opts)
                 ImageRectSize=p.Sprite and Vector2.new(48,48) or Vector2.zero,
                 ImageRectOffset=p.Sprite and Vector2.new(p.Sprite[2],p.Sprite[3]) or Vector2.zero,ScaleType=Enum.ScaleType.Fit})
         end
+        if p.IconImage then
+            p.Label:GetPropertyChangedSignal('TextBounds'):Connect(function()
+                if not Window.Destroyed and Window._PageBarW==0 and p.IconImage.Visible then
+                    local point=rowIcon(p)
+                    if p.IconImage.Position~=point then p.IconImage.Position=point end
+                end
+            end)
+        end
+        p.Divider=ui('Frame',p.Button,{Name='PageTick',Visible=false,Active=false,Interactable=false,
+            Position=rect(1,1,.5,-6),Size=box(1,12),BackgroundColor3=rgb('373737')})
         wire(p,function() self:SetPage(p) end)
         layout(); return p
     end
