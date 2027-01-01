@@ -374,7 +374,7 @@ function Library:_RefreshFlow()
         if g.Parent then
             g.Color=colors
             local v=flowOffset()
-            g.Offset=(g.Name=='PageSweep' and g.Rotation==90) and Vector2.new(0,v.X) or v
+            g.Offset=((g.Name=='PageSweep' or g.Name=='TabSweep') and g.Rotation==90) and Vector2.new(0,v.X) or v
         end
     end
 end
@@ -460,7 +460,7 @@ local function stepMotion(dt)
         local holder=g.Parent
         if not holder then table.remove(gradients,i)
         elseif holder.BackgroundTransparency<1 and Library:IsEffectivelyVisible(holder) then
-            g.Offset=(g.Name=='PageSweep' and g.Rotation==90) and down or offset
+            g.Offset=((g.Name=='PageSweep' or g.Name=='TabSweep') and g.Rotation==90) and down or offset
         end
     end
 end
@@ -5089,6 +5089,83 @@ function Library:Window(Opts)
         end
         Library:_Motion(p.Button,dt,{BackgroundTransparency=hover and 0.72 or 1})
     end
+    -- XoneScriptK / Tab focus 1.0
+    -- One movable, non-interactive light source in TabBar canvas coordinates.
+    -- It scrolls with the labels; never tween the hitboxes or the scroll position.
+    local tabFocus=ui('Frame',Window.TabBar,{
+        Name='TabFocus',Size=box(0,0),Position=box(0,0),Visible=false,
+        Active=false,Interactable=false,BackgroundTransparency=1,ZIndex=1
+    })
+    Window.TabIndicator=tabFocus
+    local bloom=ui('Frame',tabFocus,{
+        Name='Glow',Size=full,BackgroundColor3=ink,Active=false,Interactable=false,ZIndex=1
+    })
+    local falloff=Library:CreateInstance('UIGradient',{
+        Parent=bloom,Name='Falloff',Rotation=90,
+        Transparency=NewNumberSequence({
+            NewNumberSequenceKeypoint(0,1),NewNumberSequenceKeypoint(0.38,0.975),
+            NewNumberSequenceKeypoint(0.76,0.92),NewNumberSequenceKeypoint(1,0.77)
+        })
+    })
+    local beam=ui('Frame',tabFocus,{
+        Name='Beam',Size=box(0,0),BackgroundColor3=ink,Active=false,Interactable=false,ZIndex=2
+    })
+    local lastTab,lastAxis,lastW,lastH,lastX,lastY
+    local function alignTab(animated)
+        local t=Window.ActiveTab
+        local bar=Window.TabBar
+        if not t or not bar.Visible or not t.Button.Visible then
+            if lastTab then lastTab.Mark.Visible=false end
+            Library:_StopMotion(tabFocus,false)
+            tabFocus.Visible=false; lastTab=nil
+            return
+        end
+        local vertical=Window._Layout.VerticalTabs
+        local w,h=t.Button.Size.X.Offset,t.Button.Size.Y.Offset
+        local pos=t.Button.Position
+        local x,y=pos.X.Offset,pos.Y.Offset
+        local changed=t~=lastTab
+        local reflow=vertical~=lastAxis or w~=lastW or h~=lastH
+        local tint=Library.Accent
+        if tint.R+tint.G+tint.B<0.95 then tint=ink end
+        bloom.BackgroundColor3=ink:Lerp(tint,0.40)
+        beam.BackgroundColor3=tint
+        if changed and lastTab then lastTab.Mark.Visible=false end
+        if reflow or not lastTab then
+            tabFocus.Size=box(w,h)
+            falloff.Rotation=vertical and 0 or 90
+            if vertical then
+                bloom.Position=box(3,1);bloom.Size=box(w-6,h-2)
+                beam.Position=box(w-4,6);beam.Size=box(2,h-12)
+            else
+                -- Leave the final two pixels for the horizontal scrollbar.
+                local len=math.clamp(math.floor(w*0.64),36,64)
+                bloom.Position=box(3,1);bloom.Size=box(w-6,h-3)
+                beam.Position=box(math.floor((w-len)/2),h-4);beam.Size=box(len,2)
+            end
+        end
+        local mark=t.Mark
+        if changed or reflow then
+            local g=mark:FindFirstChildOfClass('UIGradient')
+            g.Rotation=vertical and 90 or 0
+            local off=flowOffset()
+            g.Offset=vertical and Vector2.new(0,off.X) or off
+        end
+        mark.Visible=true
+        tabFocus.Visible=true
+        if changed or reflow or x~=lastX or y~=lastY then
+            local canSlide=animated and Window.Visible and changed and not reflow and lastTab
+                and lastTab.PageRef==t.PageRef and lastTab.Button.Visible
+            if canSlide then
+                local p=tabFocus.Position
+                local distance=vertical and math.abs(p.Y.Offset-y) or math.abs(p.X.Offset-x)
+                local extent=vertical and bar.Size.Y.Offset or bar.Size.X.Offset
+                if distance>=extent then canSlide=false end
+            end
+            Library:_Motion(tabFocus,canSlide and 0.22 or 0,{Position=pos})
+        end
+        lastTab,lastAxis,lastW,lastH,lastX,lastY=t,vertical,w,h,x,y
+    end
     local function navButton(parent,name,text,isPage)
         local b=ui('TextButton',parent,{Name=name,Text='',BackgroundColor3=line,BackgroundTransparency=1,AutoButtonColor=false})
         local lbl=label(b,text,12)
@@ -5100,37 +5177,28 @@ function Library:Window(Opts)
             Library:_FlowLine(sweep).Name='PageSweep'
             return b,lbl,sweep
         end
-        local mark=ui('Frame',b,{Name='Selected',BackgroundColor3=ink,BackgroundTransparency=1,
-            Size=rect(0,0,0,2),Position=rect(0.5,0,1,-2),AnchorPoint=Vector2.new(0.5,0),Visible=false})
-        Library:_FlowLine(mark)
+        b.ZIndex=3
+        local mark=ui('Frame',beam,{Name='Selected',Size=full,BackgroundColor3=ink,
+            BackgroundTransparency=0.20,Active=false,Interactable=false,Visible=false,ZIndex=2})
+        Library:_FlowLine(mark).Name='TabSweep'
         return b,lbl,mark
     end
     local function paint(t,active,animate)
         if t.Tabs then return paintPage(t,active,animate) end
-        local key=(active and 2 or 0)+(t.Hover and 1 or 0)
-        if key==t._navKey and t._navAccent==Library.Accent then return end
-        local first=t._navKey==nil
-        local switching=(active~=t._paintedActive) or first
-        t._navKey,t._navAccent,t._paintedActive=key,Library.Accent,active
-        local dt=(not first and animate and Window.Visible and t.Button.Visible) and 0.18 or 0
-        local col=active and Library.Accent or t.Hover and ink or muted
-        Library:_Motion(t.Label,dt,{TextColor3=active and (col.R+col.G+col.B<0.95 and ink or col) or col})
-        if t.IconImage then Library:_Motion(t.IconImage,dt,{ImageColor3=col}) end
-        Library:_Motion(t.Button,dt,{
-            BackgroundColor3=active and rgb('111111'):Lerp(Library.Accent,0.13) or line,
-            BackgroundTransparency=active and t.Tabs and 0 or t.Hover and 0.44 or 1
-        })
-        if switching then
-            local mark=t.Mark
-            if active then mark.Visible=true end
-            Library:_Motion(mark,dt,{
-                Size=active and rect(1,-18,0,2) or rect(0,0,0,2),
-                BackgroundTransparency=active and 0 or 1
-            },function() mark.Visible=active end)
-        end
+        local hover=not active and t.Hover and t.Button.Visible
+        local key=active and 2 or hover and 1 or 0
+        local vertical=Window._Layout and Window._Layout.VerticalTabs or false
+        if key==t._navKey and t._navAxis==vertical and t._navAccent==Library.Accent then return end
+        local dt=(animate and Window.Visible and t.Button.Visible and t._navAxis==vertical) and 0.16 or 0
+        t._navKey,t._navAxis,t._navAccent,t._paintedActive=key,vertical,Library.Accent,active
+        local color=active and ink or hover and rgb('DCDCDC') or rgb('999999')
+        local lift=active and (vertical and 0 or -1) or 0
+        Library:_Motion(t.Label,dt,{TextColor3=color,Position=box(0,lift)})
+        Library:_Motion(t.Button,dt,{BackgroundTransparency=hover and 0.78 or 1})
     end
     local function paintNav(animated)
         placeSelection(animated)
+        alignTab(animated)
         for _,p in ipairs(Window._Pages) do paint(p,p==Window._ActivePage,animated) end
         for _,t in ipairs(Window._Tabs) do paint(t,t.Active,animated) end
     end
@@ -5500,7 +5568,7 @@ function Library:Window(Opts)
         local top=p.Y.Scale*view.Y+p.Y.Offset-H*scale*0.5
         local right,bottom=view.X-3,view.Y-3
         local attached=Window._PreviewDock
-        if attached and attached._Visible and not attached._Floating then
+        if attached and attached._Visible then
             right,bottom=attached:_ResizeRoom(left,top,view)
             right=math.min(right,view.X-3); bottom=math.min(bottom,view.Y-3)
         end
@@ -7242,7 +7310,7 @@ function Library:_BuildPreview(Parent, Opts)
 	});
 	local BoxGray = Library:CreateInstance("Frame", {
 		Parent = Container; Position = UDim2.new(0, 1, 0, 1);
-		Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex("464646"); BorderSizePixel = 0;
+		Size = UDim2.new(1, -2, 1, -2); BackgroundColor3 = Color3.fromHex(Opts.ClassicWindow and "393939" or "464646"); BorderSizePixel = 0;
 	});
 	local BoxInside = Library:CreateInstance("Frame", {
 		Parent = BoxGray; Position = UDim2.new(0, 1, 0, 1);
@@ -7712,7 +7780,11 @@ function Library:_BuildPreview(Parent, Opts)
 		if Settings.Enabled then
 			local BoxSize, BoxPos, Dist = BoxSolve(Root);
 			Esp.Visible  = true;
-			Esp.Position = UDim2.new(0.5, 0, 0, BoxPos.Y);
+            local cropY=0
+            if Opts.ClassicWindow then
+                cropY=(Area.AbsoluteSize.Y-Viewport.AbsoluteSize.Y)/(2*Library:_GetUIScaleOf(Viewport))
+            end
+            Esp.Position=UDim2.new(0.5,0,0,BoxPos.Y+cropY)
 			Esp.Size     = UDim2.fromOffset(BoxSize.X, BoxSize.Y);
 			DistLbl.Text = Dist .. "st";
 			ChangeHealth();
@@ -7818,6 +7890,7 @@ function Library:GetESP()
 end;
 -- XoneScriptK / desktop preview 1.0
 -- Desktop-only satellite. Both ScreenGuis share the same safe-area origin.
+-- XoneScriptK / original Preview shell 1.1
 local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
     local obj={Gui=Gui,Outer=Outer,Preview=Core,Container=Core.Container,Viewport=Core.Viewport,
         Settings=Core.Settings,Destroyed=false,_Visible=false,_Floating=false,_DesktopPreview=true}
@@ -7826,15 +7899,10 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         local c=signal:Connect(fn); table.insert(connections,c); return c
     end
     local host,mainMove,mainDestroy,manual,dragging,initialPos
+    local mainSize,mainAbsolute,mainAbsoluteSize
     local scale=Library:CreateInstance('UIScale',{Parent=Outer,Name='PreviewScale',Scale=1})
-    local dock=Library:CreateInstance('TextButton',{
-        Name='Dock',Parent=Outer,Position=UDim2.new(1,-57,0,4),Size=UDim2.fromOffset(51,26),
-        AutoButtonColor=false,Text='Float',TextSize=12,TextColor3=Color3.fromHex('B9B9B9'),
-        BackgroundTransparency=1,BorderSizePixel=0,ZIndex=7,Visible=false})
-    obj.DockButton=dock; obj.Header=TitleLbl
-    TitleLbl.Name='DragTitle'; TitleLbl.Active=true
-    TitleLbl.TextTruncate=Enum.TextTruncate.AtEnd
-    TitleLbl.Position=UDim2.fromOffset(7,3);TitleLbl.Size=UDim2.new(1,-66,0,30)
+    obj.Header=TitleLbl
+    TitleLbl.Name='Title';TitleLbl.Active=true
     local function remove(list,value)
         local i=list and table.find(list,value)
         if i then table.remove(list,i) end
@@ -7845,8 +7913,8 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
     local function safeScale(vp,mult)
         return math.max(0.001,math.min(mult,math.max(1,vp.X-16)/Width,math.max(1,vp.Y-16)/Height))
     end
-    local gap=8
-    local pad=7
+    local gap=2 -- physical pixels between the two edges, even on high-DPI displays
+    local pad=3
     local function setScale(s)
         if scale.Scale~=s then scale.Scale=s end
         obj._Scale=s
@@ -7862,7 +7930,7 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
     -- Give the preview its own rectangle. Automatic space constraints are
     -- temporary and never overwrite the user's saved main-window dimensions.
     function obj:_Reserve(vp,s,w,h,minW,minH)
-        if not visible() or self._Floating or not host then return s,w,h end
+        if not visible() or not host then return s,w,h end
         local uw,uh=math.max(1,vp.X-20),math.max(1,vp.Y-22)
         local ps=safeScale(vp,s)
         local horizontal=(uw-gap)/(minW+Width)
@@ -7885,13 +7953,13 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
     end
     local busy=false
     local savedPosition
-    function obj:_Place()
+    function obj:_Place(measured)
         if busy or not visible() then return end
         local vp=Library:_View(host and host.Gui or Gui)
         if not host or self._Floating then
-            setScale(safeScale(vp,Library._UIScaleValue or 1))
+            if not host or not self._Scale then setScale(safeScale(vp,Library._UIScaleValue or 1)) end
             local m=manual or Vector2.new(vp.X-Width*self._Scale-pad,pad)
-            self._Side='floating'; place(m.X,m.Y,vp);return
+            place(m.X,m.Y,vp);return
         end
         if not self._Scale or not host._Layout or host.Destroyed then return end
         local main=host.Outer;local p=main.Position;local spec=host._Layout
@@ -7899,6 +7967,17 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         local pw,ph=Width*self._Scale,Height*self._Scale
         local left=p.X.Scale*vp.X+p.X.Offset-w/2
         local top=p.Y.Scale*vp.Y+p.Y.Offset-h/2
+        if measured and main.AbsoluteSize.X>1 and main.AbsoluteSize.Y>1 then
+            local origin=host.Gui.AbsolutePosition
+            local size=main.AbsoluteSize
+            local pos=main.AbsolutePosition-origin
+            local x,y=pos.X,pos.Y
+            if self._Side=='left' then x-=pw+gap
+            elseif self._Side=='above' then y-=ph+gap
+            elseif self._Side=='below' then y+=size.Y+gap
+            else x+=size.X+gap end
+            place(x,y,vp);return
+        end
         local vx,vy=left,top
         local x,y=left,top
         local function choose(start,length,total,foot,near,far)
@@ -7906,7 +7985,7 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
             local after=total-start-length-pad-gap
             local canNear=before+0.5>=foot
             local canFar=after+0.5>=foot
-            local useNear=canNear and (not canFar or self._Side==near)
+            local useNear=canNear and not canFar
             if not canFar and not canNear then
                 useNear=before>after+1 or (math.abs(before-after)<=1 and self._Side==near)
             end
@@ -7932,14 +8011,14 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         place(vx,vy,vp)
     end
     function obj:_ResizeRoom(left,top,vp)
-        if not visible() or self._Floating then return vp.X,vp.Y end
+        if not visible() then return vp.X,vp.Y end
         local x,y=vp.X,vp.Y
         if self._Side=='right' then x=math.min(x,vp.X-pad-gap-Width*self._Scale) end
         if self._Side=='below' then y=math.min(y,vp.Y-pad-gap-Height*self._Scale) end
         return x,y
     end
     function obj:_UserResize()
-        if visible() then savedPosition=nil end
+        if visible() then savedPosition=nil;manual=nil;self._Floating=false end
     end
     local function placeAgain()
         if host and not host.Destroyed and host.Gui.Parent and not Library.Unloaded then host._RefitScale() end
@@ -7951,24 +8030,17 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         end
         savedPosition=nil
     end
+    -- Preserve :SetFloating() for callers without adding any buttons to the original shell.
+    -- A manual displacement lasts until the next main-window movement or resize.
     function obj:SetFloating(state)
         if self.Destroyed then return end
-        state=state==true
-        if state==self._Floating then return end
-        self._Floating=state
-        if state then
-            manual=Vector2.new(Outer.Position.X.Offset,Outer.Position.Y.Offset)
-            restoreMain()
-        else
-            if host then savedPosition=host.Outer.Position end
-            manual=nil; self._Side=nil
-        end
-        dock.Text=state and 'Dock' or 'Float'
-        placeAgain()
+        self._Floating=(state==true)
+        manual=self._Floating and Vector2.new(Outer.Position.X.Offset,Outer.Position.Y.Offset) or nil
+        if not self._Floating then self:_Place() end
     end
     function obj:ResetDock()
         manual=nil;self._Floating=false;self._Side=nil;savedPosition=nil
-        dock.Text='Float';placeAgain()
+        placeAgain()
     end
     local function release()
         if Library._Moving==Outer then Library._Moving=nil end
@@ -7980,7 +8052,8 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         if state==self._Visible then return end
         self._Visible=state
         if state then
-            if host and not self._Floating then savedPosition=host.Outer.Position end
+            self._Floating=false;manual=nil
+            if host then savedPosition=host.Outer.Position end
             Gui.Enabled=true;Outer.Interactable=true
             placeAgain()
         else
@@ -7989,7 +8062,7 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
             restoreMain()
             if host and not host.Destroyed and host.Gui.Parent then host._RefitScale() end
         end
-        Library:_Motion(Outer,state and 0.20 or 0.14,{GroupTransparency=state and 0 or 1},function()
+        Library:_Motion(Outer,state and 0.22 or 0.18,{GroupTransparency=state and 0 or 1},function()
             if not obj.Destroyed and not obj._Visible then Gui.Enabled=false end
         end)
     end
@@ -8005,7 +8078,10 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         self:SetVisible(ok)
     end
     local function unbind()
-        if mainMove then mainMove:Disconnect(); mainMove=nil end
+        if mainMove then mainMove:Disconnect();mainMove=nil end
+        if mainSize then mainSize:Disconnect();mainSize=nil end
+        if mainAbsolute then mainAbsolute:Disconnect();mainAbsolute=nil end
+        if mainAbsoluteSize then mainAbsoluteSize:Disconnect();mainAbsoluteSize=nil end
         if mainDestroy then mainDestroy:Disconnect();mainDestroy=nil end
         if host and host._PreviewDock==obj then host._PreviewDock=nil end
         if obj._BoundWindow then remove(obj._BoundWindow._Satellites,obj) end
@@ -8017,15 +8093,20 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         if host~=win then
             local previous=self._BoundWindow
             unbind();host=win;host._PreviewDock=self
-            mainMove=host.Outer:GetPropertyChangedSignal('Position'):Connect(function()
-                if not visible() or busy or obj._Floating or host._Fitting then return end
+            local function follow(measured)
+                if not visible() or busy or not host or host._Fitting or host.Destroyed or dragging then return end
+                manual=nil;obj._Floating=false
                 if Library._Moving==host.Outer or Library._Moving==host.ResizeGrip then savedPosition=nil end
-                obj:_Place()
-            end)
+                obj:_Place(measured)
+            end
+            mainMove=win.Outer:GetPropertyChangedSignal('Position'):Connect(function() follow(false) end)
+            mainSize=win.Outer:GetPropertyChangedSignal('Size'):Connect(function() follow(false) end)
+            mainAbsolute=win.Outer:GetPropertyChangedSignal('AbsolutePosition'):Connect(function() follow(true) end)
+            mainAbsoluteSize=win.Outer:GetPropertyChangedSignal('AbsoluteSize'):Connect(function() follow(true) end)
             mainDestroy=host.Gui.Destroying:Connect(function() obj:Destroy() end)
             if previous then self:SyncWithWindow(win) end
         end
-        dock.Visible=true;self:ResetDock();return self
+        self:ResetDock();return self
     end
     function obj:SyncWithWindow(win)
         if self.Destroyed or not win then return self end
@@ -8058,12 +8139,19 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         end
     end
     local UT=Enum.UserInputType
-    connect(TitleLbl.InputBegan,function(i)
-        if not visible() or Library._Moving or Library.CantDragForced or Library._ControlGesture then return end
+    local function beginDrag(i)
+        if not visible() or Library._Moving or Library.CantDragForced or Library.CanDrag==false or Library._ControlGesture then return end
         if i.UserInputType~=UT.MouseButton1 and i.UserInputType~=UT.Touch then return end
-        dragging=i; initialPos={point=i.Position,x=Outer.Position.X.Offset,y=Outer.Position.Y.Offset}
+        -- The original outer frame is draggable, but the central area must still turn the model.
+        local rect=Core.Container
+        local pos,size=rect.AbsolutePosition,rect.AbsoluteSize
+        if size.X>0 and size.Y>0 and i.Position.X>=pos.X and i.Position.X<pos.X+size.X
+            and i.Position.Y>=pos.Y and i.Position.Y<pos.Y+size.Y then return end
+        dragging=i;initialPos={point=i.Position,x=Outer.Position.X.Offset,y=Outer.Position.Y.Offset}
         Library._Moving=Outer
-    end)
+    end
+    connect(Outer.InputBegan,beginDrag)
+    connect(TitleLbl.InputBegan,beginDrag)
     connect(UserInputService.InputChanged,function(i)
         if not dragging then return end
         if dragging.UserInputType==UT.Touch then if dragging~=i then return end
@@ -8071,7 +8159,7 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         if not visible() or Library.CantDragForced or i.UserInputState==Enum.UserInputState.Cancel then release();return end
         local d=i.Position-initialPos.point
         if not obj._Floating and d.X*d.X+d.Y*d.Y<16 then return end
-        obj:SetFloating(true)
+        obj._Floating=true
         manual=Vector2.new(initialPos.x+d.X,initialPos.y+d.Y)
         obj:_Place()
         manual=Vector2.new(Outer.Position.X.Offset,Outer.Position.Y.Offset)
@@ -8080,10 +8168,9 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         if dragging and (i==dragging or (dragging.UserInputType==UT.MouseButton1 and i.UserInputType==UT.MouseButton1)) then release() end
     end)
     if UserInputService.WindowFocusReleased then connect(UserInputService.WindowFocusReleased,release) end
-    connect(Gui:GetPropertyChangedSignal('AbsoluteSize'),function() release();obj:_Place() end)
-    connect(dock.Activated,function() obj:SetFloating(not obj._Floating) end)
-    connect(dock.MouseEnter,function() dock.TextColor3=Library.Accent end)
-    connect(dock.MouseLeave,function() dock.TextColor3=Color3.fromHex('B9B9B9') end)
+    connect(Gui:GetPropertyChangedSignal('AbsoluteSize'),function()
+        release();manual=nil;obj._Floating=false;obj:_Place()
+    end)
     Library._SatelliteWindows=Library._SatelliteWindows or {};table.insert(Library._SatelliteWindows,obj)
     Library._PreviewWindow=obj
     local win=Opts.Window or Library.CurrentlyOpen
@@ -8123,10 +8210,16 @@ function Library:PreviewWindow(Opts)
 		BackgroundColor3 = Color3.fromHex("FFFFFF");
 		BorderSizePixel  = 0;
 	});
-	Library:AddGlowingV2(Outer, Library.Accent, 0.4);
-	self:CreateInstance("UIGradient", {
-		Parent   = Outer;
-		Rotation = 90;
+    Library:AddGlowingV2(Outer,Library.Accent,0.4)
+    local surface=Outer
+    if not IsMobilePlatform then
+        Outer.BackgroundTransparency=1
+        surface=self:CreateInstance('Frame',{
+            Name='WindowBackground',Parent=Outer,Size=UDim2.fromScale(1,1),BorderSizePixel=0,
+            BackgroundColor3=Color3.fromHex('FFFFFF'),ZIndex=0,Active=false,
+        })
+    end
+    self:CreateInstance('UIGradient',{Parent=surface,Rotation=90;
 		Color    = NewColorSequence({
 			NewColorSequenceKeypoint(0, Color3.fromHex("212121"));
 			NewColorSequenceKeypoint(1, Color3.fromHex("1A1A1A"));
@@ -8148,7 +8241,7 @@ function Library:PreviewWindow(Opts)
 	});
 	self:CreateInstance("UIStroke", {
 		Parent          = InnerOutline;
-		Color           = Color3.fromHex("464646");
+		Color           = Color3.fromHex("393939");
 		Thickness       = 1;
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 		LineJoinMode    = Enum.LineJoinMode.Miter;
@@ -8177,11 +8270,12 @@ function Library:PreviewWindow(Opts)
 	});
 	if ProggyCleanFont then TitleLbl.FontFace = ProggyCleanFont end;
 	if IsMobilePlatform then self:Draggable(Outer,TitleLbl) end
-	local Core = self:_BuildPreview(Outer, {
-		Height  = IsMobilePlatform and Height or math.max(1,math.min(Width-14,Height-43));
-		Size    = UDim2.new(1, -10, 1, -39);
-		Enabled = Opts.Enabled;
-	});
+    local Core = self:_BuildPreview(Outer, {
+        ClassicWindow=not IsMobilePlatform;
+        Height=Height;
+        Size=UDim2.new(1,-10,1,-39);
+        Enabled=Opts.Enabled;
+    });
 	Core.Container.Position = UDim2.new(0, 5, 0, 34);
     if not IsMobilePlatform then
         Outer.Active=true; Outer.Interactable=false; Outer.GroupTransparency=1
