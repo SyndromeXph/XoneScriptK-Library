@@ -8,8 +8,19 @@ ThemeManager:SetLibrary(Library)
 SaveManager:IgnoreThemeSettings()
 
 local Toggles, Options = Library.Toggles, Library.Options
-local Window = Library:CreateWindow({ Title = "XoneScriptK", Logo = false })
-Library:Watermark({ Text = "XoneScriptK | demo", Draggable = true })
+local Window = Library:CreateWindow({
+    Title = "XoneScriptK",
+    Logo = false,
+    Footer = "XoneScriptK Library",
+    Version = "v1.0.0",
+    ConfigFolder = "XoneScriptK",
+    PageStyle = "Auto", -- Auto / Sidebar / Native
+    TabStyle = "Native", -- Sidebar / Native
+})
+local Watermark = Library:Watermark({
+    Title = "XoneScriptK", -- First field, before FPS and ping
+    Draggable = true,
+})
 Library:KeybindList({ Title = "Keybinds", VisibilityControl = true, Visible = not Library.IsMobile })
 
 local Home = Window:AddPage("Home", "home")
