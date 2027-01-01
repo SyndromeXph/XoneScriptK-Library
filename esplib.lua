@@ -21,13 +21,12 @@ local Workspace        = game:GetService("Workspace")
 local HttpService      = game:GetService("HttpService")
 local LocalPlayer      = Players.LocalPlayer
 local Camera           = Workspace.CurrentCamera
-local WtS              = Camera.WorldToViewportPoint
 local UIContainer      = gethui and gethui() or CoreGui
 local BootstrapPlayers = Players
 local LPHNoVirtualize  = LPH_NO_VIRTUALIZE
-local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.2" }
+local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.4" }
 local ChamsContainer, MeshChamsFolder, ScreenGui
-local PlayerRemovingConnection, InputBeganConnection
+local PlayerRemovingConnection, InputBeganConnection, directoryAdded, directoryRemoved, ownedLoop
 local CurrentRunId = HttpService:GenerateGUID(false)
 print("[XoneScriptK] ESP v" .. XoneScriptKESP.Version)
 
@@ -92,20 +91,7 @@ local function EnsureRootInstances()
 	end
 end
 
--- ─── DrawLine ────────────────────────────────────────────────────────────────
 local labelStrokeMap = setmetatable({}, { __mode = "k" })
-local DrawLine = LPHNoVirtualize(function(line, p1, p2, thickness, color)
-	local diff  = p2 - p1
-	local dist  = diff.Magnitude
-	local angle = math.deg(math.atan2(diff.Y, diff.X))
-	line.Size     = UDim2.new(0, math.floor(dist + 0.5), 0, thickness)
-	line.Position = UDim2.new(0,
-		math.floor(p1.X + diff.X/2 - dist/2 + 0.5), 0,
-		math.floor(p1.Y + diff.Y/2 - thickness/2 + 0.5))
-	line.Rotation         = angle
-	line.BackgroundColor3 = color
-	line.Visible          = true
-end)
 
 -- ─── ESPConfig ───────────────────────────────────────────────────────────────
 local ESPConfig = {
@@ -122,11 +108,14 @@ local ESPConfig = {
 	Outlines = { Style = "None", Color = Color3.fromRGB(0,0,0), Thickness = 1 },
 
 	BoxFill = {
+		Opacity = 1, -- multiplier for the existing gradient / solid opacity
 		Enabled = false, Color = Color3.fromRGB(255,255,255), Transparency = 0.9,
 		Gradient = {
 			Enabled = true,
 			Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(128,128,128), Color3 = Color3.fromRGB(0,0,0),
 			Rotation = 90, Animated = false, Speed = 125, Direction = "Right",
+			-- Mode: None / Flow / Rotate / Both. nil keeps the legacy Animated + Speed controls.
+			Mode = nil, AnimSpeed = 1,
 			Alpha1 = 0.1, Alpha2 = 0.3, Alpha3 = 0.5,
 		},
 	},
@@ -174,7 +163,7 @@ local ESPConfig = {
 	},
 
 	Skeleton = {
-		Enabled = false, Color = Color3.fromRGB(255,255,255),
+		Thickness = 1, Enabled = false, Color = Color3.fromRGB(255,255,255),
 		Outline = true, OutlineColor = Color3.fromRGB(0,0,0),
 		Gradient = { Enabled = true, Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(100,200,255) },
 	},
@@ -194,7 +183,12 @@ local ESPConfig = {
 	},
 
 	Chams = {
-		Enabled = false, Type = "MeshChams",
+		Enabled = false, Type = "MeshChams", -- Shader / MeshChams / Highlight / Adornment
+		Shader = {
+			Theme="Plasma", Speed=1, Scale=1, Opacity=0.92, Brightness=1,
+			Outline=true, ThroughWalls=true, TeamCheck=false, MaxDistance=math.huge,
+			SelfChams=false, SelfMode="Shader", UseShader=true,
+		},
 		Highlight   = { FillColor=Color3.fromRGB(255,255,255), FillTransparency=1, OutlineColor=Color3.fromRGB(255,255,255), OutlineTransparency=0, VisibleCheck=false },
 		Adornment   = { Color=Color3.fromRGB(59,144,204), VisibleColor=Color3.fromRGB(59,204,90), Transparency=0.7, AlwaysOnTop=false, VisibleCheck=false },
 		MeshChams   = { FillColor=Color3.fromRGB(59,144,204), FillTransparency=0.6, OutlineColor=Color3.fromRGB(255,255,255), OutlineTransparency=0, VisibleCheck=false },
@@ -294,61 +288,6 @@ local FontsToDownload = {
 }
 local ESPFonts = { Loaded = {} }
 local FontsStillLoading = true
-
--- ─── Skeleton bone definitions ───────────────────────────────────────────────
-local SKELETON_BONE_DEFS = {
-	{"UpperTorso","LowerTorso"},{"Head","UpperTorso"},
-	{"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
-	{"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
-	{"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
-	{"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
-}
-
-local function GetBonePosition(character, boneName)
-	local part = character:FindFirstChild(boneName)
-	if part then return part.Position end
-	if boneName == "Head" then
-		part = character:FindFirstChild("Head")
-	elseif boneName == "UpperTorso" then
-		part = character:FindFirstChild("Torso")
-	elseif boneName == "LowerTorso" then
-		part = character:FindFirstChild("Torso")
-		if part then return (part.CFrame * CFrame.new(0,-1.2,0)).Position end
-	elseif boneName == "LeftUpperArm" then
-		part = character:FindFirstChild("Left Arm") or character:FindFirstChild("LeftArm")
-	elseif boneName == "LeftLowerArm" then
-		part = character:FindFirstChild("Left Arm") or character:FindFirstChild("LeftArm")
-		if part then return (part.CFrame * CFrame.new(0,-0.8,0)).Position end
-	elseif boneName == "LeftHand" then
-		part = character:FindFirstChild("Left Arm") or character:FindFirstChild("LeftArm")
-		if part then return (part.CFrame * CFrame.new(0,-1.5,0)).Position end
-	elseif boneName == "RightUpperArm" then
-		part = character:FindFirstChild("Right Arm") or character:FindFirstChild("RightArm")
-	elseif boneName == "RightLowerArm" then
-		part = character:FindFirstChild("Right Arm") or character:FindFirstChild("RightArm")
-		if part then return (part.CFrame * CFrame.new(0,-0.8,0)).Position end
-	elseif boneName == "RightHand" then
-		part = character:FindFirstChild("Right Arm") or character:FindFirstChild("RightArm")
-		if part then return (part.CFrame * CFrame.new(0,-1.5,0)).Position end
-	elseif boneName == "LeftUpperLeg" then
-		part = character:FindFirstChild("Left Leg") or character:FindFirstChild("LeftLeg")
-	elseif boneName == "LeftLowerLeg" then
-		part = character:FindFirstChild("Left Leg") or character:FindFirstChild("LeftLeg")
-		if part then return (part.CFrame * CFrame.new(0,-0.8,0)).Position end
-	elseif boneName == "LeftFoot" then
-		part = character:FindFirstChild("Left Leg") or character:FindFirstChild("LeftLeg")
-		if part then return (part.CFrame * CFrame.new(0,-1.5,0)).Position end
-	elseif boneName == "RightUpperLeg" then
-		part = character:FindFirstChild("Right Leg") or character:FindFirstChild("RightLeg")
-	elseif boneName == "RightLowerLeg" then
-		part = character:FindFirstChild("Right Leg") or character:FindFirstChild("RightLeg")
-		if part then return (part.CFrame * CFrame.new(0,-0.8,0)).Position end
-	elseif boneName == "RightFoot" then
-		part = character:FindFirstChild("Right Leg") or character:FindFirstChild("RightLeg")
-		if part then return (part.CFrame * CFrame.new(0,-1.5,0)).Position end
-	end
-	return part and part.Position
-end
 
 -- ─── Font loading ────────────────────────────────────────────────────────────
 local FontLoadingCapable = writefile and isfile and getcustomasset
@@ -458,7 +397,7 @@ end
 -- ─── Module-level reused tables (no per-frame alloc) ─────────────────────────
 local _leftTags       = {}
 local _rightTags      = {}
-local _bonePositions  = {}   -- reused every skeleton draw call
+
 
 -- ─── Team tag cache (invalidate on team change, not every frame) ──────────────
 local _teamTagCache    = {}
@@ -520,6 +459,707 @@ local function CreateLine(parent)
 	outline.ZIndex           = 0
 	outline.Parent           = line
 	return line, outline
+end
+
+local XoneScriptKChams = (function()
+-- XoneScriptK Chams · the shader backend is optional, never enabled on import.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local lp = Players.LocalPlayer
+local rgb = Color3.fromRGB
+local white = Color3.new(1,1,1)
+local KEY_COLOR = rgb(255,0,255)
+local PATTERNS = { Flow=0, Galaxy=1, Plasma=2, Aurora=3, Lava=4, Matrix=5, Grid=6, Vapor=7 }
+
+local VERTEX = [[
+struct VSOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+VSOut main(uint id : SV_VertexID)
+{
+    VSOut o;
+    o.uv = float2((id << 1) & 2, id & 2);
+    o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    return o;
+}]]
+local PIXEL = [[
+Texture2D Scene : register(t0);
+SamplerState Linear : register(s0);
+cbuffer Params : register(b0) { float time; float2 resolution; float2 mouse; };
+cbuffer User : register(b1) {
+    float3 colorA; float themeId; float3 colorB; float speed;
+    float3 colorC; float scale; float3 keyColor; float tolerance;
+    float fillAlpha; float intensity; float4 uiRect;
+};
+float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+float vnoise(float2 p) {
+    float2 i = floor(p); float2 f = frac(p); f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(hash21(i), hash21(i + float2(1, 0)), f.x), lerp(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+}
+float fbm(float2 p) {
+    float v = 0.0; float a = 0.5;
+    [unroll] for (int i = 0; i < 4; i++) { v += a * vnoise(p); p = p * 2.03 + float2(1.7, 9.2); a *= 0.5; }
+    return v;
+}
+float3 flowFx(float2 p, float t) {
+    float2 q = float2(fbm(p + t * 0.3), fbm(p + float2(5.2, 1.3) - t * 0.2));
+    float v = fbm(p + q * 3.0);
+    return lerp(lerp(colorA, colorB, smoothstep(0.2, 0.8, v)), colorC, smoothstep(0.55, 0.9, q.x) * 0.5);
+}
+float3 galaxyFx(float2 p, float t) {
+    float neb = fbm(p * 1.5 + t * 0.1);
+    float3 col = lerp(colorA * 0.25, colorB, smoothstep(0.35, 0.8, neb));
+    float2 g = p * 14.0 + float2(t * 0.4, 0);
+    float h = hash21(floor(g));
+    float star = step(0.93, h) * (1.0 - smoothstep(0.0, 0.35, length(frac(g) - 0.5)));
+    return col + colorC * star * (0.6 + 0.4 * sin(t * 4.0 + h * 40.0));
+}
+float3 plasmaFx(float2 p, float t) {
+    float v = sin(p.x * 3.0 + t) + sin(p.y * 3.0 - t * 1.3) + sin((p.x + p.y) * 2.0 + t * 0.7);
+    return lerp(colorA, colorB, smoothstep(0.1, 0.9, v * 0.25 + 0.5));
+}
+float3 auroraFx(float2 p, float t) {
+    float w = fbm(float2(p.x * 1.5 + t * 0.2, t * 0.15));
+    float band = pow(abs(sin(p.y * 2.0 + w * 6.0 - t * 0.5)), 3.0);
+    float3 col = lerp(colorA, colorB, saturate(fbm(p + t * 0.1) * 1.6 - 0.3));
+    return col * (0.35 + 0.9 * band) + colorC * pow(band, 6.0) * 0.3;
+}
+float3 lavaFx(float2 p, float t) {
+    float v = fbm(p * 2.0 + float2(0, t * 0.6) + fbm(p * 3.0 - t * 0.2));
+    float3 col = lerp(colorA * 0.3, colorA, smoothstep(0.25, 0.55, v));
+    col = lerp(col, colorB, smoothstep(0.55, 0.75, v));
+    return lerp(col, colorC, smoothstep(0.8, 0.95, v));
+}
+float3 matrixFx(float2 p, float t) {
+    float2 g = p * float2(14.0, 10.0);
+    float column = floor(g.x);
+    float fall = frac(g.y / 18.0 - t * (0.3 + hash21(float2(column, 1.0)) * 0.5) + hash21(float2(column, 7.0)));
+    float glyph = step(0.45, hash21(floor(g) + floor(t * 6.0)));
+    float trail = pow(fall, 3.0);
+    return colorA * 0.25 + colorB * trail * (0.4 + glyph) + colorC * step(0.96, fall) * glyph;
+}
+float3 gridFx(float2 p, float t) {
+    float2 g = abs(frac(p * 4.0 + float2(0, t * 0.5)) - 0.5);
+    float edge = smoothstep(0.42, 0.5, max(g.x, g.y));
+    float sweep = pow(saturate(sin(p.y * 2.0 - t * 2.0)), 8.0);
+    return lerp(colorA * 0.3, colorB, edge) + colorC * sweep * 0.6;
+}
+float3 vaporFx(float2 p, float t) {
+    float v = 0.5 + 0.5 * sin(p.y * 1.8 + p.x * 0.6 + t * 0.8);
+    float3 col = lerp(colorA, colorB, v);
+    float scan = 0.8 + 0.2 * step(0.5, frac(p.y * 12.0 - t));
+    return col * scan + colorC * pow(saturate(sin(p.x * 2.0 + p.y * 2.0 - t * 1.5)), 12.0) * 0.5;
+}
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
+    float3 scene = Scene.SampleLevel(Linear, uv, 0).rgb;
+    float2 fp = uv * resolution;
+    float inUI = step(uiRect.x, fp.x) * step(fp.x, uiRect.x + uiRect.z) * step(uiRect.y, fp.y) * step(fp.y, uiRect.y + uiRect.w);
+    float m = (1.0 - smoothstep(tolerance * 0.5, tolerance, distance(scene, keyColor))) * (1.0 - inUI);
+    if (m > 0.001) {
+        float t = time * speed;
+        float2 p = fp / (120.0 * max(0.01, scale));
+        int id = (int)(themeId + 0.5);
+        float3 fill;
+        if (id == 0) fill = flowFx(p, t);
+        else if (id == 1) fill = galaxyFx(p, t);
+        else if (id == 2) fill = plasmaFx(p, t);
+        else if (id == 3) fill = auroraFx(p, t);
+        else if (id == 4) fill = lavaFx(p, t);
+        else if (id == 5) fill = matrixFx(p, t);
+        else if (id == 6) fill = gridFx(p, t);
+        else fill = vaporFx(p, t);
+        float3 behind = scene * (1.0 - m) + float3(0.04, 0.04, 0.06) * m;
+        scene = lerp(behind, fill * intensity, m * fillAlpha);
+    }
+    return float4(saturate(scene), 1.0);
+}]]
+
+local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.4" }
+Chams.__index = Chams
+local function theme(pattern,a,b,c) return { Pattern=pattern, A=a, B=b, C=c } end
+Chams.Themes = {
+    Flow=theme("Flow",rgb(40,90,255),rgb(150,220,255),white),
+    Galaxy=theme("Galaxy",rgb(80,40,190),rgb(220,90,230),white),
+    Plasma=theme("Plasma",rgb(120,180,255),rgb(200,230,255),white),
+    Aurora=theme("Aurora",rgb(40,255,170),rgb(120,90,255),white),
+    Lava=theme("Lava",rgb(200,30,0),rgb(255,140,20),rgb(255,235,150)),
+    Matrix=theme("Matrix",rgb(0,70,25),rgb(40,255,90),rgb(200,255,210)),
+    Grid=theme("Grid",rgb(60,80,160),rgb(90,230,255),white),
+    Vapor=theme("Vapor",rgb(255,110,200),rgb(80,230,255),white),
+}
+Chams.ThemeNames = {"Flow","Galaxy","Plasma","Aurora","Lava","Matrix","Grid","Vapor"}
+local DEFAULTS = { Theme="Plasma", Outline=true, ThroughWalls=true, TeamCheck=false,
+    MaxDistance=math.huge, SelfChams=false, SelfMode="Shader", UseShader=true }
+local function resolve(value)
+    local t = value
+    if type(t)=="string" then t=Chams.Themes[t] end
+    assert(type(t)=="table" and typeof(t.A)=="Color3", "XoneScriptK: invalid Chams theme: "..tostring(value))
+    assert(PATTERNS[t.Pattern or "Plasma"]~=nil, "unknown Chams pattern")
+    assert(typeof(t.B or t.A)=="Color3" and typeof(t.C or white)=="Color3", "theme.B / theme.C must be Color3")
+    return t
+end
+function Chams.AddTheme(name, definition)
+    assert(type(name)=="string" and name~="" and type(definition)=="table", "invalid theme definition")
+    resolve(definition)
+    if not Chams.Themes[name] then table.insert(Chams.ThemeNames,name) end
+    Chams.Themes[name]=definition
+end
+local function limit(n,base,lo,hi)
+    n=tonumber(n) or base
+    if n~=n then n=base end
+    return math.clamp(n,lo,hi)
+end
+local function settings(self)
+    local o=self.Options
+    local t=resolve(o.Theme or "Plasma")
+    self._theme=t
+    self._a,self._b,self._c=t.A,t.B or t.A,t.C or white
+    self._speed=limit(o.Speed or t.Speed,1,-10,10)
+    self._scale=limit(o.Scale or t.Scale,1,0.05,20)
+    self._opacity=limit(o.Opacity or t.Opacity,0.92,0,1)
+    self._brightness=limit(o.Brightness or t.Brightness,1,0,5)
+end
+function Chams.new(options)
+    local o=table.clone(DEFAULTS)
+    for k,v in pairs(options or {}) do o[k]=v end
+    local self=setmetatable({Options=o,_enabled=false,_highlights={},_ffOriginal={},
+        _clock=0,_elapsed=0,_shaderReady=false,_mask={0,0,0,0},_uniforms={},_status="Off"},Chams)
+    settings(self)
+    return self
+end
+function Chams:IsShaderActive() return self._shaderReady end
+function Chams:GetStatus() return self._status end
+function Chams:_removeShader()
+    local shader=self._shader
+    self._shader=nil; self._shaderReady=false; self._uniforms={}
+    if shader and not pcall(function() shader:Remove() end) then pcall(function() shader:Destroy() end) end
+end
+function Chams:_fallback(why)
+    self:_removeShader()
+    self._status="Fallback"
+    if why then warn("[XoneScriptK] Chams: "..tostring(why).."; using animated Highlight") end
+end
+function Chams:_uniform(k,v)
+    if self._uniforms[k]==v then return end
+    if self._shader:Set(k,v)==false then error("Shader:Set failed: "..k) end
+    self._uniforms[k]=v
+end
+local function writeUniforms(self)
+    self:_uniform("themeId",PATTERNS[self._theme.Pattern or "Plasma"])
+    self:_uniform("colorA",self._a); self:_uniform("colorB",self._b); self:_uniform("colorC",self._c)
+    self:_uniform("speed",self._speed); self:_uniform("scale",self._scale)
+    self:_uniform("fillAlpha",self._opacity); self:_uniform("intensity",self._brightness)
+    self:_uniform("keyColor",KEY_COLOR); self:_uniform("tolerance",0.2); self:_uniform("uiRect",self._mask)
+end
+function Chams:_push()
+    if not self._shaderReady then return end
+    local ok,why=pcall(writeUniforms,self)
+    if not ok then self:_fallback(why) end
+end
+function Chams:_createShader()
+    if self.Options.UseShader==false then self._status="Fallback"; return end
+    local ok,shader=pcall(function() return Drawing.new("Shader") end)
+    if not ok or not shader then self:_fallback("Drawing.Shader unavailable");return end
+    self._shader=shader;self._status="Loading"
+    task.spawn(function()
+        if self._shader~=shader or not self._enabled then return end
+        local made,err=pcall(function()
+            shader.Vertex=VERTEX; shader.Pixel=PIXEL
+            task.wait(0.3)
+            if self._shader~=shader or not self._enabled then return end
+            if shader:Create()==false then error("Shader:Create returned false") end
+        end)
+        if self._shader~=shader or not self._enabled then return end
+        if made then
+            self._shaderReady=true; self._status="Shader"; self:_push()
+        else self:_fallback(err) end
+        self:Refresh()
+    end)
+end
+function Chams:SetMask(x,y,w,h)
+    x,y,w,h=x or 0,y or 0,w or 0,h or 0
+    local m=self._mask
+    if m[1]==x and m[2]==y and m[3]==w and m[4]==h then return self end
+    self._mask={x,y,w,h}
+    if self._shaderReady then
+        local ok,why=pcall(self._uniform,self,"uiRect",self._mask)
+        if not ok then self:_fallback(why); self:Refresh() end
+    end
+    return self
+end
+function Chams:_remove(player)
+    local h=self._highlights[player]
+    if h then h:Destroy();self._highlights[player]=nil end
+end
+function Chams:_shouldShow(player,char)
+    local o=self.Options
+    if player==lp then return o.SelfChams and o.SelfMode~="ForceField" end
+    if o.Others==false then return false end
+    if o.TeamCheck and player.Team~=nil and player.Team==lp.Team then return false end
+    if o.Filter then
+        local ok,visible=pcall(o.Filter,player)
+        if not ok or not visible then return false end
+    end
+    local distance=tonumber(o.MaxDistance) or math.huge
+    if distance<math.huge then
+        local root,cam=char:FindFirstChild("HumanoidRootPart"),Workspace.CurrentCamera
+        if not (root and cam) or (root.Position-cam.CFrame.Position).Magnitude>distance then return false end
+    end
+    return true
+end
+local function revert(part,original)
+    pcall(function()
+        if part.Material==Enum.Material.ForceField then part.Material=original[1] end
+        if part.Color==original[3] then part.Color=original[2] end
+    end)
+end
+function Chams:_restoreForceField()
+    for part,o in pairs(self._ffOriginal) do revert(part,o) end
+    table.clear(self._ffOriginal)
+    self._character=nil
+end
+function Chams:_updateForceField()
+    local o,char=self.Options,lp.Character
+    if not (o.SelfChams and o.SelfMode=="ForceField" and char and char.Parent) then
+        if self._character then self:_restoreForceField() end
+        return
+    end
+    if self._character~=char then self:_restoreForceField();self._character=char end
+    for part,old in pairs(self._ffOriginal) do
+        if not part:IsDescendantOf(char) then revert(part,old);self._ffOriginal[part]=nil end
+    end
+    for _,part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name~="HumanoidRootPart" and not part:GetAttribute("XoneScriptKESP_MeshCham") then
+            local old=self._ffOriginal[part]
+            if not old then old={part.Material,part.Color};self._ffOriginal[part]=old end
+            if part.Material~=Enum.Material.ForceField then part.Material=Enum.Material.ForceField end
+            if part.Color~=self._a then part.Color=self._a end
+            old[3]=part.Color
+        end
+    end
+end
+local function pulse(a,b,t,speed,brightness)
+    local color=a:Lerp(b,(math.sin(t*speed*2)+1)*0.5)
+    if brightness==1 then return color end
+    return Color3.new(math.min(color.R*brightness,1),math.min(color.G*brightness,1),math.min(color.B*brightness,1))
+end
+function Chams.PreviewColor(o,clock)
+    local t=resolve(o.Theme or "Plasma")
+    return pulse(t.A,t.B or t.A,clock,limit(o.Speed or t.Speed,1,-10,10),limit(o.Brightness or t.Brightness,1,0,5))
+end
+function Chams:Refresh()
+    if not self._enabled then return self end
+    local o=self.Options
+    local flat=pulse(self._a,self._b,self._clock,self._speed,self._brightness)
+    local depth=o.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    for _,player in ipairs(Players:GetPlayers()) do
+        local char=player.Character
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        if char and char.Parent and (not hum or hum.Health>0) and self:_shouldShow(player,char) then
+            local h=self._highlights[player]
+            if not h or not h.Parent then
+                if h then h:Destroy() end
+                h=Instance.new("Highlight");h.Name="XoneScriptKChams_Highlight"
+                h.Parent=self._folder; self._highlights[player]=h
+            end
+            local shaded=self._shaderReady and self._opacity>0 and (player~=lp or o.SelfMode=="Shader")
+            h.Adornee=char; h.DepthMode=depth
+            h.FillColor=shaded and KEY_COLOR or flat
+            h.FillTransparency=shaded and 0 or 1-self._opacity*0.75
+            h.OutlineColor=self._c; h.OutlineTransparency=o.Outline and 0.3 or 1
+        else self:_remove(player) end
+    end
+    self:_updateForceField()
+    return self
+end
+function Chams:Enable()
+    if self._enabled then return self end
+    self._enabled=true
+    local folder=Instance.new("Folder")
+    folder.Name="XoneScriptKChams"; folder.Parent=self.Options.Parent or Workspace
+    self._folder=folder
+    self._heartbeat=RunService.Heartbeat:Connect(function(dt)
+        self._clock+=dt; self._elapsed+=dt
+        if self._elapsed>=1/30 then self._elapsed=self._elapsed%(1/30); self:Refresh() end
+    end)
+    self._removing=Players.PlayerRemoving:Connect(function(player) self:_remove(player) end)
+    self:_createShader()
+    return self:Refresh()
+end
+function Chams:Disable()
+    if not self._enabled then return self end
+    self._enabled=false
+    self._heartbeat:Disconnect(); self._removing:Disconnect()
+    self._heartbeat=nil; self._removing=nil
+    for player in pairs(self._highlights) do self:_remove(player) end
+    self:_restoreForceField()
+    self:_removeShader()
+    self._folder:Destroy(); self._folder=nil; self._status="Off"
+    return self
+end
+function Chams:Toggle()
+    if self._enabled then return self:Disable() end
+    return self:Enable()
+end
+function Chams:Configure(options)
+    local o=table.clone(DEFAULTS)
+    for k,v in pairs(options) do o[k]=v end
+    resolve(o.Theme)
+    local restart=self._enabled and self.Options.UseShader~=o.UseShader
+    self.Options=o; settings(self)
+    if self._enabled then
+        if restart then self:_removeShader(); self:_createShader() end
+        if self._folder.Parent~=(o.Parent or Workspace) then self._folder.Parent=o.Parent or Workspace end
+        self:_push();self:Refresh()
+    end
+    return self
+end
+function Chams:Set(key,value)
+    local options=table.clone(self.Options); options[key]=value
+    return self:Configure(options)
+end
+function Chams:SetTheme(value) return self:Set("Theme",value) end
+Chams.Destroy=Chams.Disable
+return Chams
+end)()
+
+-- One shader pass for the whole scene, never one shader per character.
+XoneScriptKESP.Chams = XoneScriptKChams
+local ShaderBridge = {}
+do
+    local instance,window,library,mask
+    local lastOptions,lastUseOthers,lastVersion
+    local function updateMask()
+        if not instance then return end
+        if mask then
+            instance:SetMask(mask[1],mask[2],mask[3],mask[4])
+            return
+        end
+        local outer=window and window.Outer
+        if outer and outer.Parent and outer.Visible and (not library or library:IsEffectivelyVisible(outer)) then
+            local p,s=outer.AbsolutePosition,outer.AbsoluteSize
+            instance:SetMask(math.floor(p.X),math.floor(p.Y),math.ceil(s.X),math.ceil(s.Y))
+        else
+            instance:SetMask(0,0,0,0)
+        end
+    end
+    function ShaderBridge.stop()
+        if instance then instance:Disable();instance=nil end
+        lastOptions,lastUseOthers,lastVersion=nil,nil,nil
+    end
+    function ShaderBridge.reset()
+        ShaderBridge.stop();window,library,mask=nil,nil,nil
+    end
+    function ShaderBridge.sync()
+        local c=ESPConfig.Chams
+        local o=c and c.Shader
+        local useOthers=ESPConfig.Players~=false
+        if not (ScreenGui and ESPConfig.Enabled and c and c.Enabled and c.Type=="Shader" and o and (useOthers or o.SelfChams)) then
+            if instance then ShaderBridge.stop() end
+            return
+        end
+        if not instance or o~=lastOptions or useOthers~=lastUseOthers or lastVersion~=_configVersion then
+            local opts=table.clone(o);opts.Others=useOthers
+            if instance then
+                instance:Configure(opts)
+            else
+                instance=XoneScriptKChams.new(opts)
+                updateMask()
+                instance:Enable()
+            end
+            lastVersion,lastOptions,lastUseOthers=_configVersion,o,useOthers
+        end
+        updateMask()
+    end
+    function XoneScriptKESP:BindChamsWindow(host,ui)
+        window,library=host,ui
+        updateMask()
+        return self
+    end
+    function XoneScriptKESP:SetMask(x,y,width,height)
+        mask=x~=nil and {x,y,width,height} or nil
+        updateMask()
+        return self
+    end
+    function XoneScriptKESP:IsShaderActive()
+        return instance~=nil and instance:IsShaderActive()
+    end
+    function XoneScriptKESP:GetChamsStatus()
+        local c=ESPConfig.Chams
+        if not ScreenGui or not ESPConfig.Enabled or not c.Enabled then return "Off" end
+        if c.Type~="Shader" then return c.Type end
+        return instance and instance:GetStatus() or "Off"
+    end
+    function XoneScriptKESP:SetChamsTheme(value)
+        if type(value)=="string" then assert(XoneScriptKChams.Themes[value],"Unknown Chams theme") end
+        XoneScriptKChams.PreviewColor({Theme=value},0)
+        ESPConfig.Chams.Shader.Theme=value
+        self:InvalidateCache()
+        return self
+    end
+end
+
+-- Menu preview: use only the cloned ViewportFrame model. Never paint a solid square
+-- over the viewport or run an extra full-screen shader just for the menu.
+local PreviewChams = {}
+do
+    function PreviewChams.restore(p)
+        if not p.ChamParts then return end
+        for part,old in pairs(p.ChamParts) do
+            if part.Parent then part.Color=old[1];part.Material=old[2] end
+        end
+        p.ChamParts=nil;p.ChamModel=nil;p.ChamLast=nil
+    end
+    function PreviewChams.step(p,v,now,force)
+        local c=ESPConfig.Chams
+        local active=c and c.Enabled and c.Type=="Shader" and c.Shader
+        if not active then PreviewChams.restore(p);return end
+        if p.OldPanel then p.OldPanel.Visible=false end
+        local model=v:FindFirstChildOfClass("Model")
+        if p.ChamModel~=model then PreviewChams.restore(p) end
+        if not model then return end
+        if not force and p.ChamLast and now-p.ChamLast<1/24 then return end
+        p.ChamLast=now
+        if not p.ChamParts then
+            p.ChamModel=model;p.ChamParts={}
+            for _,part in ipairs(model:GetDescendants()) do
+                if part:IsA("BasePart") and part.Name~="HumanoidRootPart" then
+                    p.ChamParts[part]={part.Color,part.Material}
+                end
+            end
+        end
+        local o=c.Shader
+        local tint=XoneScriptKChams.PreviewColor(o,now)
+        local alpha=math.clamp(tonumber(o.Opacity) or 0.92,0,1)
+        for part,original in pairs(p.ChamParts) do
+            if part.Parent and original[1] then
+                part.Color=original[1]:Lerp(tint,alpha)
+                part.Material=alpha>0 and Enum.Material.SmoothPlastic or original[2]
+            end
+        end
+    end
+end
+
+-- XoneScriptK · BoxFill motion. The sweep alone is clipped; labels and bones are not.
+local FillFX = {}
+do
+	local white, zero = Color3.fromRGB(255,255,255), Vector2.new(0,0)
+	local function makeBand(obj)
+		local clip = Instance.new("Frame")
+		clip.Name = "XoneScriptK_SweepClip"
+		clip.BackgroundTransparency, clip.BorderSizePixel = 1, 0
+		clip.ClipsDescendants, clip.ZIndex = true, 0
+		clip.Size = UDim2.new(1,0,1,0)
+		clip.Parent = obj.BoxFill
+		local band = Instance.new("Frame")
+		band.Name = "Sweep"
+		band.Size = UDim2.new(0.38,0,1,0)
+		band.BorderSizePixel, band.BackgroundColor3, band.ZIndex = 0, white, 0
+		local feather = Instance.new("UIGradient")
+		feather.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(0.5,0.72),
+			NumberSequenceKeypoint.new(1,1),
+		})
+		feather.Parent, band.Parent = band, clip
+		obj.Clip, obj.Sweep = clip, band
+		return band
+	end
+
+	function FillFX.hide(obj)
+		if obj.Clip then obj.Clip.Visible=false end
+		if obj.BoxFillGradient then obj.BoxFillGradient.Offset=zero end
+		if obj.PreviewFill then obj.BoxFill.BackgroundTransparency=1
+		else obj.BoxFill.Visible=false end
+	end
+
+	local function stops(obj, gradient, force)
+		local a,b,c = GetCfg("BoxFill.Gradient.Color1"), GetCfg("BoxFill.Gradient.Color2"), GetCfg("BoxFill.Gradient.Color3")
+		if a ~= obj.FillA or b ~= obj.FillB or c ~= obj.FillC then
+			obj.FillA,obj.FillB,obj.FillC=a,b,c
+			obj.FillColors=ColorSequence.new({ColorSequenceKeypoint.new(0,a),
+				ColorSequenceKeypoint.new(0.5,b),ColorSequenceKeypoint.new(1,c)})
+			gradient.Color=obj.FillColors
+		elseif force then gradient.Color=obj.FillColors end
+		local hi,mid,lo=GetCfg("BoxFill.Gradient.Alpha1") or 0.1,GetCfg("BoxFill.Gradient.Alpha2") or 0.3,GetCfg("BoxFill.Gradient.Alpha3") or 0.5
+		if hi~=obj.Hi or mid~=obj.Mid or lo~=obj.Lo then
+			obj.Hi,obj.Mid,obj.Lo=hi,mid,lo
+			obj.FillStops=NumberSequence.new({NumberSequenceKeypoint.new(0,hi),
+				NumberSequenceKeypoint.new(0.5,mid),NumberSequenceKeypoint.new(1,lo)})
+			gradient.Transparency=obj.FillStops
+		elseif force then gradient.Transparency=obj.FillStops end
+	end
+
+	function FillFX.render(obj,now,width,height,force)
+		local fill,grad = obj.BoxFill,obj.BoxFillGradient
+		if not (GetCfg("Boxes") and GetCfg("BoxFill.Enabled")) then
+			if obj.Filling or obj.PreviewFill then FillFX.hide(obj) end
+			obj.Filling=false
+			return
+		end
+		obj.Filling=true
+		if not obj.PreviewFill then fill.Visible=true end
+		local mode=GetCfg("BoxFill.Gradient.Mode")
+		local dir=GetCfg("BoxFill.Gradient.Direction")=="Left" and -1 or 1
+		local speed=math.clamp(tonumber(GetCfg("BoxFill.Gradient.AnimSpeed")) or 1,0.2,3)
+		local opacity=math.clamp(tonumber(GetCfg("BoxFill.Opacity")) or 1,0,1)
+		local t=now*speed
+		local sweep=mode=="Flow" or mode=="Both"
+		if GetCfg("BoxFill.Gradient.Enabled") then
+			fill.BackgroundTransparency=1-opacity
+			fill.BackgroundColor3=white
+			grad.Enabled=true
+			stops(obj,grad,force)
+			local angle=GetCfg("BoxFill.Gradient.Rotation") or 90
+			if mode=="Rotate" or mode=="Both" then
+				angle=(angle+t*70*dir)%360
+			elseif mode==nil and GetCfg("BoxFill.Gradient.Animated") then
+				-- Pre-1.3 Speed is degrees / second, not a multiplier.
+				angle=(angle+now*(GetCfg("BoxFill.Gradient.Speed") or 125)*dir)%360
+			end
+			grad.Rotation=angle
+			grad.Offset=sweep and Vector2.new(math.sin(t*1.6)*0.35*dir,0) or zero
+		else
+			grad.Enabled=false; grad.Offset=zero; grad.Rotation=0
+			fill.BackgroundColor3=GetCfg("BoxFill.Color")
+			local fade=math.clamp(1-(math.min(width,height)/60),0,0.45)
+			fill.BackgroundTransparency=1-(1-math.max(0,GetCfg("BoxFill.Transparency")-fade))*opacity
+		end
+		if sweep and opacity>0 then
+			local band=obj.Sweep or makeBand(obj)
+			local phase=(t*0.55)%1
+			if dir<0 then phase=1-phase end
+			band.Position=UDim2.new(-0.38+phase*1.38,0,0,0)
+			band.BackgroundTransparency=1-opacity
+			obj.Clip.Visible=true
+		elseif obj.Clip then obj.Clip.Visible=false end
+	end
+end
+
+-- XoneScriptK · R15 and R6 line renderer. Each joint is evaluated once per draw.
+local Bones = {}
+do
+	-- Node: part name, local height as a fraction of the half-height, parent node.
+	local r15={
+		{"UpperTorso",0}, {"Head",0,1}, {"LowerTorso",0,1},
+		{"LeftUpperArm",0,1}, {"LeftLowerArm",0,4}, {"LeftHand",0,5},
+		{"RightUpperArm",0,1}, {"RightLowerArm",0,7}, {"RightHand",0,8},
+		{"LeftUpperLeg",0,3}, {"LeftLowerLeg",0,10}, {"LeftFoot",0,11},
+		{"RightUpperLeg",0,3}, {"RightLowerLeg",0,13}, {"RightFoot",0,14},
+	}
+	local r6={
+		{"Torso",1}, {"Head",0,1}, {"Torso",-1,1}, {"Torso",0.5},
+		{"Left Arm",0.5,4,"LeftArm"}, {"Left Arm",-1,5,"LeftArm"},
+		{"Right Arm",0.5,4,"RightArm"}, {"Right Arm",-1,7,"RightArm"},
+		{"Left Leg",1,3,"LeftLeg"}, {"Left Leg",-1,9,"LeftLeg"},
+		{"Right Leg",1,3,"RightLeg"}, {"Right Leg",-1,11,"RightLeg"},
+	}
+	local center=Vector2.new(0.5,0.5)
+	local function stroke(parent,index,border)
+		local f=Instance.new("Frame")
+		f.Name=(border and "BoneEdge_" or "Bone_")..index
+		f.AnchorPoint=center; f.BorderSizePixel=0; f.Visible=false
+		f.ZIndex=border and 3 or 4
+		f.Parent=parent
+		return f
+	end
+	local function trim(obj,n)
+		for i=n+1,(obj.ActiveBones or 0) do
+			obj.Bones[i].Visible=false
+			if obj.BoneOutlines[i] then obj.BoneOutlines[i].Visible=false end
+		end
+		obj.ActiveBones=n
+	end
+	function Bones.hide(obj) if obj.ActiveBones and obj.ActiveBones>0 then trim(obj,0) end end
+	function Bones.destroy(obj)
+		if not obj.Bones then return end
+		for _,f in pairs(obj.Bones) do f:Destroy() end
+		for _,f in pairs(obj.BoneOutlines) do f:Destroy() end
+		obj.Bones=nil; obj.BoneOutlines=nil; obj.ActiveBones=0
+	end
+	-- Clip partial lines at the viewport instead of stretching them across its edges.
+	local function clipAxis(p,d,maxCoord,u,v)
+		if math.abs(d)<1e-6 then
+			if p<0 or p>maxCoord then return 1,0 end
+			return u,v
+		end
+		local a,b=-p/d,(maxCoord-p)/d
+		return math.max(u,math.min(a,b)), math.min(v,math.max(a,b))
+	end
+	local function segment(obj,index,a,b,w,h,originX,originY,thickness,color,outline,edge)
+		local dx,dy=b.X-a.X,b.Y-a.Y
+		local u,v=clipAxis(a.X,dx,w,0,1)
+		if u>=v then return false end
+		u,v=clipAxis(a.Y,dy,h,u,v)
+		if u>=v then return false end
+		local len=math.sqrt(dx*dx+dy*dy)*(v-u)
+		if not (len>=0.5 and len<math.huge) then return false end
+		local t=(u+v)*0.5
+		local midpoint=UDim2.new(0,originX+a.X+t*dx,0,originY+a.Y+t*dy)
+		local angle=math.deg(math.atan2(dy,dx))
+		local line=obj.Bones[index] or stroke(obj.Container,index,false)
+		obj.Bones[index]=line
+		line.Size=UDim2.new(0,len+thickness,0,thickness)
+		line.Position=midpoint; line.Rotation=angle; line.BackgroundColor3=color; line.Visible=true
+		local border=obj.BoneOutlines[index]
+		if outline then
+			border=border or stroke(obj.Container,index,true)
+			obj.BoneOutlines[index]=border
+			border.Size=UDim2.new(0,len+thickness+2,0,thickness+2)
+			border.Position=midpoint; border.Rotation=angle; border.BackgroundColor3=edge; border.Visible=true
+		elseif border then border.Visible=false end
+		return true
+	end
+
+	function Bones.render(obj,model,camera,viewport,scale)
+		if not (GetCfg("Skeleton.Enabled") and model and camera and model:IsA("Model")) then
+			Bones.hide(obj); return
+		end
+		local rig = model:FindFirstChild("UpperTorso") and r15 or (model:FindFirstChild("Torso") and r6)
+		if not rig then Bones.hide(obj);return end
+		local w,h,ox,oy,focal
+		if viewport then
+			local v=viewport.AbsoluteSize
+			w,h=v.X/scale,v.Y/scale
+			local offset=viewport.AbsolutePosition-obj.Container.AbsolutePosition
+			ox,oy=offset.X/scale,offset.Y/scale
+			focal=0.5*h/math.tan(math.rad(camera.FieldOfView)*0.5)
+		else
+			local v=camera.ViewportSize
+			w,h,ox,oy=v.X,v.Y,0,0
+		end
+		if w<1 or h<1 then Bones.hide(obj);return end
+		if not obj.Bones then obj.Bones={};obj.BoneOutlines={};obj.Joints={} end
+		local joints=obj.Joints
+		local color,edge=GetCfg("Skeleton.Color"),GetCfg("Skeleton.OutlineColor")
+		local outline=GetCfg("Skeleton.Outline")==true
+		local thick=math.clamp(tonumber(GetCfg("Skeleton.Thickness")) or 1,1,5)
+		local count=0
+		for i,node in ipairs(rig) do
+			local p=model:FindFirstChild(node[1])
+			if not p and node[4] then p=model:FindFirstChild(node[4]) end
+			local point
+			if p and p:IsA("BasePart") then
+				local world=p.Position
+				if node[2]~=0 then world=p.CFrame*Vector3.new(0,node[2]*p.Size.Y*0.5,0) end
+				if viewport then
+					-- ViewportFrame cameras are not Workspace.CurrentCamera. Use the actual UI rectangle.
+					local localPos=camera.CFrame:PointToObjectSpace(world)
+					if localPos.Z < -0.05 then
+						local k=focal/-localPos.Z
+						point=Vector2.new(w*0.5+localPos.X*k,h*0.5-localPos.Y*k)
+					end
+				else
+					local screen=camera:WorldToViewportPoint(world)
+					if screen.Z>0.05 then point=Vector2.new(screen.X,screen.Y) end
+				end
+			end
+			joints[i]=point
+			local prev=node[3] and joints[node[3]]
+			if prev and point and segment(obj,count+1,prev,point,w,h,ox,oy,thick,color,outline,edge) then
+				count=count+1
+			end
+		end
+		trim(obj,count)
+	end
 end
 
 -- XoneScriptK Text FX. Color 1 uses TextColor / Distance.Color, even for old configs.
@@ -619,7 +1259,16 @@ do
 	end
 	function TextFX.unbind()
 		if not preview then return end
+		PreviewChams.restore(preview)
 		restore(preview.NameFX); restore(preview.DistFX)
+		Bones.destroy(preview)
+		if preview.Clip then preview.Clip:Destroy() end
+		if preview.Root.Parent and preview.BoxFillGradient and preview.BoxFillGradient.Parent then
+			preview.Root.BackgroundColor3=preview.OriginalColor
+			preview.BoxFillGradient.Enabled=true
+			preview.BoxFillGradient.Offset=Vector2.new(0,0)
+			if preview.View.Update and not preview.View.Destroyed then preview.View:Update() end
+		end
 		preview = nil
 	end
 	function TextFX.previewStep(now, force)
@@ -632,6 +1281,17 @@ do
 		p.Text.TextSize = GetCfg("TextSize")
 		p.DistanceText.TextSize = GetCfg("Distance.TextSize")
 		TextFX.draw(p, now, GetCfg("Names"), GetCfg("Distance.Enabled"), style, color)
+		local v=p.View.Viewport
+		if not v or not v.Parent then Bones.hide(p);PreviewChams.restore(p);return end
+		PreviewChams.step(p,v,now,force)
+		local scale=p.UI and p.UI:_GetUIScaleOf(v) or 1
+		if not scale or scale<=0 then scale=1 end
+		local size=p.Root.AbsoluteSize
+		if p.BoxFillGradient then FillFX.render(p,now,size.X/scale,size.Y/scale,force) end
+		if GetCfg("Skeleton.Enabled") then
+			local model=v:FindFirstChildOfClass("Model")
+			Bones.render(p,model,v.CurrentCamera,v,scale)
+		else Bones.hide(p) end
 	end
 	function XoneScriptKESP:BindTextPreview(view, library)
 		TextFX.unbind()
@@ -644,13 +1304,17 @@ do
 		local ns = name and name:FindFirstChildOfClass("UIStroke")
 		local ds = dist and dist:FindFirstChildOfClass("UIStroke")
 		if not (ns and ds) then return false, "Unsupported preview layout" end
-		preview = {Root=root, UI=library, Text=name, DistanceText=dist,
+		preview = {Root=root, UI=library, View=view, Text=name, DistanceText=dist,
+			Container=root, OldPanel=area:FindFirstChild("ChamsFrame"), PreviewFill=true, OriginalColor=root.BackgroundColor3,
+			BoxFill=root, BoxFillGradient=root:FindFirstChildOfClass("UIGradient"),
 			NameFX=previewState(name,ns), DistFX=previewState(dist,ds)}
 		BeginConfigCacheFrame()
 		TextFX.previewStep(os.clock(),true)
 		return true
 	end
 end
+-- Both names bind the same view. Existing 1.2 scripts do not need to be rewritten.
+XoneScriptKESP.BindVisualPreview = XoneScriptKESP.BindTextPreview
 
 -- ─── CreateESPObj ────────────────────────────────────────────────────────────
 local CreateESPObj = LPHNoVirtualize(function(name)
@@ -766,13 +1430,6 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 		espObj.FlagLabels[i] = flag
 	end
 
-	espObj.Bones={}; espObj.BoneOutlines={}
-	for i=1,#SKELETON_BONE_DEFS do
-		local outline=Instance.new("Frame"); outline.BorderSizePixel=0; outline.Visible=false; outline.ZIndex=1; outline.Parent=container
-		local bone   =Instance.new("Frame"); bone.BorderSizePixel=0;    bone.Visible=false;    bone.ZIndex=2;   bone.Parent=container
-		espObj.BoneOutlines[i]=outline; espObj.Bones[i]=bone
-	end
-
 	local arrowInner = Instance.new("TextLabel")
 	arrowInner.BackgroundTransparency=1; arrowInner.Text="▲"
 	arrowInner.TextColor3=ESPConfig.OffScreenArrows.Color; arrowInner.TextSize=ESPConfig.OffScreenArrows.Size
@@ -846,7 +1503,8 @@ local UpdateESPObj = LPHNoVirtualize(function(
 	-- ── Chams ──────────────────────────────────────────────────────────────
 	local isDead       = (humanoid and humanoid.Health <= 0)
 	local chamsEnabled = GetCfg("Chams.Enabled")
-	if chamsEnabled and not isDead then
+	-- Shader owns its own Highlights. Release the old type before displaying it.
+	if chamsEnabled and not isDead and GetCfg("Chams.Type")~="Shader" then
 		local chamType = GetCfg("Chams.Type")
 
 		if chamType == "Highlight" and (instance:IsA("Model") or instance:IsA("BasePart")) then
@@ -1073,6 +1731,8 @@ local UpdateESPObj = LPHNoVirtualize(function(
 	end
 
 	if not onScreen or not position or not size then
+		Bones.hide(espObj)
+		if espObj.Filling then FillFX.hide(espObj);espObj.Filling=false end
 		espObj.Container.Visible = false
 		return
 	end
@@ -1139,6 +1799,8 @@ local UpdateESPObj = LPHNoVirtualize(function(
 	end
 
 	if isCheap then
+		Bones.hide(espObj); FillFX.hide(espObj)
+		for i=1,8 do espObj.CornerLines[i].Visible=false; espObj.CornerOutlines[i].Visible=false end
 		for i=1,4 do espObj.Lines[i].Visible=false; espObj.Outlines[i].Visible=false end
 		espObj.HealthBarOutline.Visible=false; espObj.HealthText.Visible=false; espObj.WeaponText.Visible=false
 		for _, l in ipairs(espObj.FlagLabels) do l.Visible=false end
@@ -1200,35 +1862,12 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		espObj.CornerLines[i].BackgroundColor3=boxColor; espObj.CornerOutlines[i].BackgroundColor3=outlineColor
 	end
 
-	-- BoxFill
-	local fill=espObj.BoxFill; local grad=espObj.BoxFillGradient
-	if GetCfg("BoxFill.Enabled") and boxesEnabled then
-		fill.Visible=true; fill.Position=UDim2.new(0,x,0,y); fill.Size=UDim2.new(0,sx,0,sy)
-		if GetCfg("BoxFill.Gradient.Enabled") then
-			fill.BackgroundTransparency=0; fill.BackgroundColor3=Color3.fromRGB(255,255,255); grad.Enabled=true
-			grad.Color=ColorSequence.new({
-				ColorSequenceKeypoint.new(0,   GetCfg("BoxFill.Gradient.Color1")),
-				ColorSequenceKeypoint.new(0.5, GetCfg("BoxFill.Gradient.Color2")),
-				ColorSequenceKeypoint.new(1,   GetCfg("BoxFill.Gradient.Color3")),
-			})
-			grad.Transparency=NumberSequence.new({
-				NumberSequenceKeypoint.new(0,   GetCfg("BoxFill.Gradient.Alpha1") or 0.1),
-				NumberSequenceKeypoint.new(0.5, GetCfg("BoxFill.Gradient.Alpha2") or 0.3),
-				NumberSequenceKeypoint.new(1,   GetCfg("BoxFill.Gradient.Alpha3") or 0.5),
-			})
-			local rot=GetCfg("BoxFill.Gradient.Rotation") or 90
-			if GetCfg("BoxFill.Gradient.Animated") then
-				local speed=GetCfg("BoxFill.Gradient.Speed")
-				local dir=(GetCfg("BoxFill.Gradient.Direction")=="Left") and -1 or 1
-				rot=(rot+(_now*speed*dir))%360
-			end
-			grad.Rotation=rot
-		else
-			grad.Enabled=false; fill.BackgroundColor3=GetCfg("BoxFill.Color")
-			local fdc=math.clamp(1-(math.min(sx,sy)/60),0,0.45)
-			fill.BackgroundTransparency=math.max(0,GetCfg("BoxFill.Transparency")-fdc)
-		end
-	else fill.Visible=false end
+	-- Animated fill, independent of the outline style.
+	if boxesEnabled and GetCfg("BoxFill.Enabled") then
+		espObj.BoxFill.Position=UDim2.new(0,x,0,y)
+		espObj.BoxFill.Size=UDim2.new(0,sx,0,sy)
+	end
+	FillFX.render(espObj,os.clock(),sx,sy,false)
 
 	-- Name tags (reuse module-level tables)
 	local nameY    = y - textSize - (GetCfg("TextGap") or 0) - topOffset
@@ -1417,34 +2056,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		end
 	end
 
-	-- Skeleton (module-level _bonePositions reused, no alloc per frame)
-	if GetCfg("Skeleton.Enabled") and instance:IsA("Model") then
-		local skeletonOutline=GetCfg("Skeleton.Outline")
-		local skeletonColor=GetCfg("Skeleton.Color"); local skeletonOutlineColor=GetCfg("Skeleton.OutlineColor")
-		table.clear(_bonePositions)
-		for _, def in ipairs(SKELETON_BONE_DEFS) do
-			for _, bn in ipairs(def) do
-				if _bonePositions[bn] == nil then
-					local wp = GetBonePosition(instance,bn)
-					local sp, on = wp and WtS(Camera,wp)
-					_bonePositions[bn] = (wp and on) and Vector2.new(sp.X,sp.Y) or false
-				end
-			end
-		end
-		for i, def in ipairs(SKELETON_BONE_DEFS) do
-			local pA=_bonePositions[def[1]]; local pB=_bonePositions[def[2]]
-			if pA and pB then
-				if skeletonOutline then DrawLine(espObj.BoneOutlines[i],pA,pB,3,skeletonOutlineColor)
-				else espObj.BoneOutlines[i].Visible=false end
-				DrawLine(espObj.Bones[i],pA,pB,1,skeletonColor)
-			else espObj.Bones[i].Visible=false; espObj.BoneOutlines[i].Visible=false end
-		end
-	else
-		if espObj.Bones then
-			for _,b in ipairs(espObj.Bones) do b.Visible=false end
-			for _,b in ipairs(espObj.BoneOutlines) do b.Visible=false end
-		end
-	end
+	Bones.render(espObj,instance,Camera)
 end)
 
 -- ─── Bounding box ────────────────────────────────────────────────────────────
@@ -1564,8 +2176,7 @@ end
 -- ─── Directory dirty flag (avoids rescanning every 1s unconditionally) ───────
 local _directoryDirty = true
 local function MarkDirectoryDirty() _directoryDirty=true end
-Workspace.ChildAdded:Connect(MarkDirectoryDirty)
-Workspace.ChildRemoved:Connect(MarkDirectoryDirty)
+-- Connections follow :Load() / :Unload() below.
 
 -- ─── ScanDirectories (fixed — no self-recursion, no stray `now` ref) ─────────
 local ScanDirectories = LPHNoVirtualize(function()
@@ -1675,6 +2286,7 @@ local SCAN_INTERVAL_CLEAN = 3
 local SCAN_INTERVAL_DIRTY = 0.2
 
 local function RuntimeStep()
+	ShaderBridge.sync()
 	BeginConfigCacheFrame()
 	TextFX.previewStep(os.clock())
 
@@ -1687,6 +2299,11 @@ local function RuntimeStep()
 		return
 	end
 
+	Camera=Workspace.CurrentCamera
+	if not Camera then
+		for _,data in pairs(TrackedInstances) do data.espObj.Container.Visible=false end
+		return
+	end
 	local now = tick()
 
 	if FontsStillLoading and now-lastFontRetry > 5 then
@@ -1740,7 +2357,10 @@ end
 
 -- ─── XoneScriptKESP API ─────────────────────────────────────────────────────────────────
 function XoneScriptKESP:Unload()
+	ShaderBridge.reset()
 	TextFX.unbind()
+	if directoryAdded then directoryAdded:Disconnect();directoryAdded=nil end
+	if directoryRemoved then directoryRemoved:Disconnect();directoryRemoved=nil end
 	for inst, data in pairs(TrackedInstances) do
 		if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
 		if data.espObj then data.espObj:Destroy() end
@@ -1748,13 +2368,18 @@ function XoneScriptKESP:Unload()
 	end
 	if PlayerRemovingConnection then PlayerRemovingConnection:Disconnect(); PlayerRemovingConnection=nil end
 	if InputBeganConnection     then InputBeganConnection:Disconnect();     InputBeganConnection=nil end
-	if getgenv().XoneScriptKESP_Loop then getgenv().XoneScriptKESP_Loop:Disconnect(); getgenv().XoneScriptKESP_Loop=nil end
+	if ownedLoop then
+		ownedLoop:Disconnect()
+		if getgenv().XoneScriptKESP_Loop==ownedLoop then getgenv().XoneScriptKESP_Loop=nil end
+		ownedLoop=nil
+	end
+	if not ScreenGui then return end
+	if getgenv().XoneScriptKESP_UI==ScreenGui then getgenv().XoneScriptKESP_UI=nil end
 	if ScreenGui      then ScreenGui:Destroy();      ScreenGui=nil end
 	if ChamsContainer then ChamsContainer:Destroy(); ChamsContainer=nil end
 	if MeshChamsFolder then MeshChamsFolder:Destroy(); MeshChamsFolder=nil end
 	CleanupMeshChams(Workspace)
 	for _,player in ipairs(BootstrapPlayers:GetPlayers()) do CleanupCharacterMeshChams(player.Character) end
-	getgenv().XoneScriptKESP_UI=nil
 end
 
 function XoneScriptKESP:Load(config)
@@ -1779,14 +2404,19 @@ function XoneScriptKESP:Load(config)
 		end
 	end)
 
-	getgenv().XoneScriptKESP_Loop=RunService.RenderStepped:Connect(RuntimeStep)
+	directoryAdded=Workspace.ChildAdded:Connect(MarkDirectoryDirty)
+	directoryRemoved=Workspace.ChildRemoved:Connect(MarkDirectoryDirty)
+	ownedLoop=RunService.RenderStepped:Connect(RuntimeStep)
+	getgenv().XoneScriptKESP_Loop=ownedLoop
 	ScanDirectories()
+	ShaderBridge.sync()
 	return self
 end
 
 function XoneScriptKESP:GetConfig() return ESPConfig end
 function XoneScriptKESP:InvalidateCache()
 	InvalidateConfigCache()
+	ShaderBridge.sync()
 	BeginConfigCacheFrame()
 	TextFX.previewStep(os.clock(), true)
 end
