@@ -4627,6 +4627,170 @@ end;
 	end;
 	return SecRef;
 end;
+-- Mini strip: its own ScreenGui stays usable while the main menu and the
+-- associated Preview are closed. The original window is never rebuilt.
+local function createMiniStrip(win, opts, titleLabel, touch)
+    local offset,rect,hex=UDim2.fromOffset,UDim2.new,Color3.fromHex
+    local function make(cls,parent,props)
+        props.Parent=parent
+        if cls=='Frame' or cls=='CanvasGroup' or cls=='TextButton' or cls=='TextLabel' then
+            props.BorderSizePixel=0
+            if not props.BackgroundColor3 then props.BackgroundTransparency=1 end
+        end
+        return Library:CreateInstance(cls,props)
+    end
+    local gui=make('ScreenGui',win.Gui.Parent,{
+        Name='XoneScriptKMini',DisplayOrder=65,Enabled=false,IgnoreGuiInset=false,
+        ResetOnSpawn=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,
+    })
+    local root=make('CanvasGroup',gui,{Name='MiniBar',Active=true,Interactable=false,
+        Size=offset(220,52),BackgroundColor3=hex('0C1326'),GroupTransparency=1})
+    make('UICorner',root,{CornerRadius=UDim.new(0,7)})
+    make('UIStroke',root,{Color=hex('222A40'),Thickness=1,Transparency=0.42,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+    local scaleNode=make('UIScale',root,{Scale=1})
+    local height=52
+    local actionW=(touch or UserInputService.TouchEnabled) and 42 or 36
+    local reserve=2*actionW+6
+    local drag=make('Frame',root,{Name='DragArea',Active=true,Size=rect(1,-reserve,1,0)})
+    local caption=make('TextLabel',drag,{
+        Name='Title',Text='',Font=Enum.Font.GothamMedium,TextSize=16,
+        TextColor3=hex('F0EFF6'),TextTruncate=Enum.TextTruncate.AtEnd,
+        TextXAlignment=Enum.TextXAlignment.Left,Position=offset(16,0),Size=rect(1,-19,1,0),
+    })
+    local function piece(parent,x,y,w,h,c,rotation,z)
+        return make('Frame',parent,{AnchorPoint=Vector2.new(.5,.5),Position=offset(x,y),
+            Size=offset(w,h),BackgroundColor3=hex(c),Rotation=rotation or 0,ZIndex=z or 1,Active=false})
+    end
+    local function action(name,x)
+        local b=make('TextButton',root,{Name=name,Position=rect(1,x,0,0),Size=offset(actionW,height),
+            BackgroundColor3=hex('FFFFFF'),BackgroundTransparency=1,AutoButtonColor=false,Text='',ZIndex=2})
+        local glyph=make('Frame',b,{Name='Glyph',AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=offset(16,16)})
+        local function highlight(on)
+            if win.Destroyed or not gui.Enabled then return end
+            Library:_Motion(b,.12,{BackgroundTransparency=on and .93 or 1})
+            for _,v in ipairs(glyph:GetChildren()) do
+                Library:_Motion(v,.12,{BackgroundColor3=on and hex('FFFFFF') or hex('A39FB1')})
+            end
+        end
+        b.MouseEnter:Connect(function() if not touch then highlight(true) end end)
+        b.MouseLeave:Connect(function() highlight(false) end)
+        return b,glyph
+    end
+    local restore,corners=action('Restore',-reserve)
+    local close,cross=action('Close',-actionW-6)
+    for _,dx in ipairs({-1,1}) do
+        for _,dy in ipairs({-1,1}) do
+            piece(corners,8+dx*5,8+dy*7,6,2,'A39FB1')
+            piece(corners,8+dx*7,8+dy*5,2,6,'A39FB1')
+        end
+    end
+    piece(cross,8,8,18,2,'A39FB1',45)
+    piece(cross,8,8,18,2,'A39FB1',-45)
+    local api={Gui=gui,Root=root,Title=caption,Restore=restore,Close=close,Drag=drag}
+    local links,positions={},{}
+    local pointer,lastScreen,lastSlot,shown,removed
+    local function bind(signal,fn) table.insert(links,signal:Connect(fn)) end
+    local function stop()
+        pointer=nil
+        if Library._Moving==root then Library._Moving=nil; Library.IsDragging=false end
+    end
+    local function clamp(x,y)
+        local vp=lastScreen
+        local m=math.min(7,vp.X*.02,vp.Y*.02)
+        return offset(math.round(math.clamp(x,m,math.max(m,vp.X-api.Width-m))),
+            math.round(math.clamp(y,m,math.max(m,vp.Y-api.Height-m))))
+    end
+    local function remember()
+        local p=root.Position
+        positions[lastSlot]=Vector2.new(p.X.Offset/math.max(1,lastScreen.X-api.Width),p.Y.Offset/math.max(1,lastScreen.Y-api.Height))
+    end
+    local function fit()
+        if removed or not shown then return end
+        local vp=Library:_View(gui)
+        local slot=vp.X<vp.Y and 'portrait' or 'landscape'
+        local title=tostring(opts.MiniTitle or titleLabel.Text)
+        local chars=utf8.len(title) or #title
+        local width=math.clamp(16+math.min(chars,32)*9+reserve+10,149,285)
+        local uiScale=math.clamp(tonumber(Library._UIScaleValue) or 1,touch and 1 or .85,touch and 1.35 or 1.75)
+        local target=math.max(.01,math.min(uiScale,(vp.X-16)/width,(vp.Y-16)/height))
+        if vp~=lastScreen or api.Width~=width*target then stop() end
+        lastScreen,lastSlot=vp,slot
+        api.Width,api.Height=width*target,height*target
+        caption.Text=title
+        root.Size=offset(width,height)
+        scaleNode.Scale=target
+        local pos=positions[slot]
+        local freeX,freeY=vp.X-api.Width,vp.Y-api.Height
+        local x,y=freeX/2,math.min(20,freeY*.15)
+        if pos then
+            x,y=pos.X*freeX,pos.Y*freeY
+        elseif touch and x<90 then
+            -- Keep clear of the two original left-side phone buttons.
+            if freeX>=100 then x=freeX-10 else y=math.max(86,math.floor(vp.Y*.075)+42) end
+        end
+        root.Position=clamp(x,y)
+    end
+    bind(drag.InputBegan,function(i)
+        local ut=i.UserInputType
+        if ut~=Enum.UserInputType.Touch and ut~=Enum.UserInputType.MouseButton1 then return end
+        if not shown or pointer or Library._Moving or Library.CantDragForced or Library.CanDrag==false then return end
+        Library._Moving=root
+        pointer={owner=i,at=i.Position,pos=root.Position}
+    end)
+    bind(UserInputService.InputChanged,function(i)
+        local p=pointer
+        if not p then return end
+        if p.owner.UserInputType==Enum.UserInputType.Touch then
+            if i~=p.owner then return end
+        elseif i.UserInputType~=Enum.UserInputType.MouseMovement then return end
+        if not shown or i.UserInputState==Enum.UserInputState.Cancel or Library.CantDragForced then stop();return end
+        local dx,dy=i.Position.X-p.at.X,i.Position.Y-p.at.Y
+        if not Library.IsDragging and dx*dx+dy*dy<16 then return end
+        Library.IsDragging=true
+        root.Position=clamp(p.pos.X.Offset+dx,p.pos.Y.Offset+dy)
+        remember()
+    end)
+    bind(UserInputService.InputEnded,function(i)
+        if pointer and (pointer.owner==i or (pointer.owner.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseButton1)) then stop() end
+    end)
+    if UserInputService.WindowFocusReleased then bind(UserInputService.WindowFocusReleased,stop) end
+    bind(gui:GetPropertyChangedSignal('AbsoluteSize'),fit)
+    bind(titleLabel:GetPropertyChangedSignal('Text'),fit)
+    bind(restore.Activated,function() if shown then win:Restore() end end)
+    bind(close.Activated,function() if shown then win:HideMini() end end)
+    function api:Refresh() fit() end
+    function api:Reset() stop();table.clear(positions);fit() end
+    function api:Show(state)
+        if removed or shown==state then return end
+        shown=state
+        stop()
+        if state then
+            gui.Enabled=true
+            fit()
+            for _,b in ipairs({restore,close}) do
+                Library:_StopMotion(b,false);b.BackgroundTransparency=1
+                for _,v in ipairs(b:FindFirstChild('Glyph'):GetChildren()) do
+                    Library:_StopMotion(v,false);v.BackgroundColor3=hex('A39FB1')
+                end
+            end
+        end
+        root.Interactable=state
+        Library:_Motion(root,state and .19 or .12,{GroupTransparency=state and 0 or 1},function()
+            if not shown and gui.Parent then gui.Enabled=false end
+        end)
+    end
+    function api:Destroy()
+        if removed then return end
+        removed=true; shown=false;stop()
+        for _,link in ipairs(links) do link:Disconnect() end
+        table.clear(links);Library:_FinishMotion(false,gui)
+        local index=table.find(Library._MobileRegistry,gui)
+        if index then table.remove(Library._MobileRegistry,index) end
+        gui:Destroy()
+    end
+    return api
+end
+
 local ApplySettingsContents = nil;
 function Library:Window(Opts)
     Opts = typeof(Opts)=='table' and Opts or {}
@@ -4686,7 +4850,28 @@ function Library:Window(Opts)
         return b
     end
     local hide=action('Minimize','−')
-    hide.Activated:Connect(function() Window:SetVisible(false) end)
+    -- The title-bar button minimizes. Hotkeys/Toggle UI retain their normal hide/show action.
+    Window.Minimized=false
+    function Window:Minimize()
+        if self.Destroyed or Library.Unloaded or self.Minimized or not Gui.Parent then return end
+        if not self.Mini then self.Mini=createMiniStrip(self,Opts,title,touch) end
+        Library.CurrentlyOpen=self
+        self.Minimized=true
+        self:SetVisible(false)
+        if self.Minimized and not self.Destroyed then self.Mini:Show(true) end
+    end
+    function Window:Restore()
+        if self.Destroyed or Library.Unloaded then return end
+        self:SetVisible(true)
+    end
+    function Window:HideMini()
+        if self.Destroyed or not self.Minimized then return end
+        self.Minimized=false
+        self.Mini:Show(false)
+        self:SetVisible(false)
+    end
+    function Window:IsMinimized() return self.Minimized==true end
+    hide.Activated:Connect(function() Window:Minimize() end)
     local SearchRoot=ui('Frame',header,{Name='SearchRoot',Visible=Opts.DisableSearch~=true,ZIndex=8})
     local SearchResults=ui('ScrollingFrame',SearchRoot,{Name='Results',AnchorPoint=Vector2.new(1,0),Position=rect(1,0,1,6),
         BackgroundColor3=rgb('141414'),CanvasSize=box(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,
@@ -5543,9 +5728,11 @@ function Library:Window(Opts)
         layout()
         Window._Fitting=false
         if attached and not attached.Destroyed then attached:_Place() end
+        if Window.Minimized and Window.Mini then Window.Mini:Refresh() end
     end
     Window._RefitScale=refit
     function Window:ResetLayout()
+        if self.Mini then self.Mini:Reset() end
         stopResize(); table.clear(manual); Outer.Position=UDim2.fromScale(0.5,0.5)
         requested=Vector2.new(math.max(minW,tonumber(Opts.Width) or 730),math.max(minH,tonumber(Opts.Height) or 516))
         if self._PreviewDock then self._PreviewDock:ResetDock() else refit() end
@@ -5628,6 +5815,8 @@ function Library:Window(Opts)
     Library._UIScaleHooks=Library._UIScaleHooks or {}
     table.insert(Library._UIScaleHooks,refit)
     local function cleanup()
+        Window.Minimized=false
+        if Window.Mini then Window.Mini:Destroy();Window.Mini=nil end
         stopResize()
         Library:_FinishMotion(false,Gui)
         if camLink then camLink:Disconnect(); camLink=nil end
@@ -5639,9 +5828,13 @@ function Library:Window(Opts)
     function Window:SetVisible(state)
         if self.Destroyed then return end
         state=not not state
+        if state and self.Minimized then
+            self.Minimized=false
+            if self.Mini then self.Mini:Show(false) end
+        end
         if not state then
             local k=Library.MenuKeybind
-            if (typeof(k)~='EnumItem' or k.EnumType~=Enum.KeyCode or k.Value==0 or not UserInputService.KeyboardEnabled) and not Library.MobileMenuButton then
+            if not self.Minimized and (typeof(k)~='EnumItem' or k.EnumType~=Enum.KeyCode or k.Value==0 or not UserInputService.KeyboardEnabled) and not Library.MobileMenuButton then
                 Library.CreateMobileMenuButton()
             end
             stopResize(); Library:_DismissPopup(); self:ClearSearch()
@@ -10131,7 +10324,7 @@ do
 	local function AttachScale(Gui)
 		-- 主菜单窗口自己用 AnimScale 做「设计尺寸 -> 视口自适应」缩放，
 		-- 不再叠加第二层 UIScale（两个 UIScale 在同一节点上行为不确定）
-		if (Gui.Name=="PreviewGui" and not IsMobilePlatform) or Gui.Name == "MobileMenuButton" or Gui.Name == "XoneScriptKTallWindow" or Gui.Name=="XoneScriptKContextMenus" then return end;
+		if Gui.Name=="XoneScriptKMini" or (Gui.Name=="PreviewGui" and not IsMobilePlatform) or Gui.Name == "MobileMenuButton" or Gui.Name == "XoneScriptKTallWindow" or Gui.Name=="XoneScriptKContextMenus" then return end;
 		local Conn;
 		Conn = Gui.ChildAdded:Connect(function(Child)
 			if not Child:IsA("GuiObject") then return end;
@@ -10161,7 +10354,7 @@ do
     local function ClampFrameIntoViewport(frame)
         if not frame or not frame.Parent or not frame:IsA('GuiObject') then return end
         if frame.Parent.Name=='PreviewGui' and not IsMobilePlatform then return end
-        if frame.Parent.Name=='XoneScriptKTallWindow' then return end
+        if frame.Parent.Name=='XoneScriptKTallWindow' or frame.Parent.Name=='XoneScriptKMini' then return end
         if frame.AbsoluteSize.X<=0 or frame.AbsoluteSize.Y<=0 then return end
         frame.Position=Library:_BoundPosition(frame,frame.Position)
     end
@@ -10202,7 +10395,7 @@ do
 		local Ready = self.CurrentlyOpen ~= nil and not Loading and not self.Unloaded;
         local k=self.MenuKeybind
         local usable=typeof(k)=='EnumItem' and k.EnumType==Enum.KeyCode and k.Value~=0 and UserInputService.KeyboardEnabled
-        local rescue=not usable and self.CurrentlyOpen and not self.CurrentlyOpen.Visible
+        local rescue=not usable and self.CurrentlyOpen and not self.CurrentlyOpen.Visible and not self.CurrentlyOpen.Minimized
         local show=IsMobilePlatform and self._MobileMenuButtonEnabled~=false
         Btn.Gui.Enabled=Ready and (show or rescue==true)
         Btn.Lock.Visible=show
@@ -11124,6 +11317,7 @@ do
 			Width = Width; Height = Height;
 			MinWidth = Opts.MinWidth; MinHeight = Opts.MinHeight;
 			Logo = Opts.Logo; Icon = Opts.Icon;
+            MiniTitle = Opts.MiniTitle;
 			DisableSearch = Opts.DisableSearch; SearchPlaceholder = Opts.SearchPlaceholder; MobileFit = Opts.MobileFit;
 		});
 	end;
