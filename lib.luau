@@ -63,6 +63,7 @@ function FakePointer()
 	});
 end;
 local Library = {
+    Unloaded = false;
 	Flags = {};
 	Toggles = {};
 	Options = {};
@@ -527,12 +528,9 @@ Library.KeyNames = {
 	[Enum.UserInputType.MouseButton1] = "MB1";
 	[Enum.UserInputType.MouseButton2] = "MB2";
 	[Enum.UserInputType.MouseButton3] = "MB3";
-	[Enum.KeyCode.LeftShift] = "LS";
-	[Enum.KeyCode.RightShift] = "RS";
-	[Enum.KeyCode.LeftControl] = "LC";
-	[Enum.KeyCode.RightControl] = "RC";
-	[Enum.KeyCode.LeftAlt] = "LA";
-	[Enum.KeyCode.RightAlt] = "RA";
+    [Enum.KeyCode.LeftShift] = 'LShift'; [Enum.KeyCode.RightShift] = 'RShift';
+    [Enum.KeyCode.LeftControl] = 'LCtrl'; [Enum.KeyCode.RightControl] = 'RCtrl';
+    [Enum.KeyCode.LeftAlt] = 'LAlt'; [Enum.KeyCode.RightAlt] = 'RAlt';
 	[Enum.KeyCode.CapsLock] = "CAPS";
 	[Enum.KeyCode.Insert] = "INS";
 	[Enum.KeyCode.Backspace] = "BS";
@@ -566,7 +564,7 @@ Library.KeyNames = {
 	[Enum.KeyCode.RightBracket] = "]";
 	[Enum.KeyCode.LeftParenthesis] = "(";
 	[Enum.KeyCode.RightParenthesis] = ")";
-	[Enum.KeyCode.Semicolon] = ",";
+    [Enum.KeyCode.Semicolon] = ';';
 	[Enum.KeyCode.Quote] = "'";
 	[Enum.KeyCode.BackSlash] = "\\";
 	[Enum.KeyCode.Comma] = ",";
@@ -1608,6 +1606,209 @@ function Library:Tooltip(Inst, Text)
 		end);
 	end;
 end;
+-- Keyboard and mouse bindings share one dispatcher. Capture always wins; menu
+-- shortcuts take precedence over ordinary actions, even when both slots match.
+local Keys = {}
+Library.MenuKeybind=Enum.KeyCode.RightShift
+Library.MenuKeybindAlt=Enum.KeyCode.Insert
+do
+    local KC,UT,UIS=Enum.KeyCode,Enum.UserInputType,UserInputService
+    local buckets,down,held={},{},{}
+    local aliases={}
+    for item,short in pairs(Library.KeyNames) do aliases[string.lower(short)]=item end
+    for _,item in ipairs(KC:GetEnumItems()) do aliases[string.lower(item.Name)]=item end
+    for _,item in ipairs({UT.MouseButton1,UT.MouseButton2,UT.MouseButton3}) do aliases[string.lower(item.Name)]=item end
+    aliases.rshift=KC.RightShift;aliases.lshift=KC.LeftShift
+    aliases.rctrl=KC.RightControl;aliases.lctrl=KC.LeftControl
+    aliases.lalt=KC.LeftAlt;aliases.ralt=KC.RightAlt
+    aliases.ls=KC.LeftShift;aliases.rs=KC.RightShift
+    aliases.lc=KC.LeftControl;aliases.rc=KC.RightControl
+    aliases.la=KC.LeftAlt;aliases.ra=KC.RightAlt
+    aliases.del=KC.Delete;aliases.enter=KC.Return;aliases.esc=KC.Escape
+    function Keys.parse(value)
+        if value==nil or value==false then return nil,true end
+        if type(value)=='string' then
+            local name=(value:match('^%s*(.-)%s*$') or ''):lower():gsub('^enum%.',''):gsub('^keycode%.',''):gsub('^userinputtype%.','')
+            if name=='' or name=='none' or name=='unbound' then return nil,true end
+            local k=aliases[name]
+            if not k then return nil,false end
+            value=k
+        end
+        if typeof(value)~='EnumItem' then return nil,false end
+        if value==UT.MouseButton1 or value==UT.MouseButton2 or value==UT.MouseButton3 then return value,true end
+        if value.EnumType~=KC or value.Name=='Unknown' or value.Name=='None' or value.Value>=1000 then return nil,false end
+        return value,true
+    end
+    function Keys.isKeyboard(k)
+        return typeof(k)=='EnumItem' and k.EnumType==KC and k.Name~='Unknown' and k.Name~='None' and k.Value<1000
+    end
+    function Keys.name(key)
+        if not key then return 'None' end
+        return Library.KeyNames[key] or key.Name
+    end
+    function Keys.decode(data)
+        if type(data)=='table' and typeof(data)~='EnumItem' then
+            if data._t~='Key' then return nil,false end
+            return Keys.parse(data.k)
+        end
+        return Keys.parse(data)
+    end
+    function Keys.save(key,mode)
+        return {_t='Key',m=mode,k=key and (key.EnumType==KC and 'KeyCode.' or 'UserInputType.')..key.Name or nil}
+    end
+    function Keys.menuKey(k)
+        return Keys.isKeyboard(k) and (k==Library.MenuKeybind or k==Library.MenuKeybindAlt)
+    end
+    function Library:HasMenuKeybind()
+        return UIS.KeyboardEnabled and (Keys.isKeyboard(self.MenuKeybind) or Keys.isKeyboard(self.MenuKeybindAlt))
+    end
+    function Keys.release(r)
+        if not r.held then return end
+        held[r]=nil;r.held=nil
+        if r.mode()=='hold' then r.set(false) end
+    end
+    local function releaseAll()
+        local old=held;held={}
+        for r in pairs(old) do Keys.release(r) end
+    end
+    function Keys.move(r,key)
+        if r.key==key then return end
+        Keys.release(r)
+        if r.key and buckets[r.key] then
+            local group=buckets[r.key];group[r]=nil
+            if not next(group) then buckets[r.key]=nil end
+        end
+        r.key=key
+        if key then
+            local group=buckets[key] or {};buckets[key]=group;group[r]=true
+        end
+    end
+    function Keys.capture(btn,handle,cancel)
+        Library:_OwnPopup(btn,cancel)
+        releaseAll()
+        Library._KeyCapture=btn
+        Keys.accept=handle
+    end
+    function Keys.stop(btn)
+        if Library._KeyCapture~=btn then return end
+        Library._KeyCapture=nil;Keys.accept=nil;Library:_DropPopup(btn)
+    end
+    local function cancelCapture()
+        if Library._KeyCapture then Library:_DismissPopup() end
+    end
+    local function keyOf(i)
+        local t=i.UserInputType
+        if t==UT.Keyboard then return Keys.isKeyboard(i.KeyCode) and i.KeyCode or nil end
+        if t==UT.MouseButton1 or t==UT.MouseButton2 or t==UT.MouseButton3 then return t end
+    end
+    local function searchChord(k)
+        return k==KC.F and (UIS:IsKeyDown(KC.LeftControl) or UIS:IsKeyDown(KC.RightControl))
+    end
+    Library:Connection(UIS.InputBegan,function(i,processed)
+        if Library.Unloaded then return end
+        Library._CapturedInput=nil
+        local key=keyOf(i)
+        if Keys.accept then
+            Library._CapturedInput=i
+            if i.UserInputType==UT.Touch or UIS:GetFocusedTextBox() then cancelCapture();return end
+            if not key or down[key] then return end
+            if key==KC.Escape then cancelCapture();return end
+            if processed or searchChord(key) then cancelCapture();return end
+            down[key]=true
+            Keys.accept(key)
+            return
+        end
+        if not key or down[key] or processed or UIS:GetFocusedTextBox() or searchChord(key) then return end
+        if Keys.menuKey(key) then
+            down[key]=true
+            local win=Library.CurrentlyOpen
+            if win and not win.Destroyed then win:Toggle() end
+            return
+        end
+        local group=buckets[key]
+        if not group then return end
+        down[key]=true
+        -- Snapshot matched actions only; a callback may rebind or delete a row.
+        local targets={}
+        for r in pairs(group) do targets[#targets+1]=r end
+        for _,r in ipairs(targets) do
+            if not Library.Unloaded and r.key==key and r.btn.Parent and r.mode()~='always' and not r.held then
+                r.held=key;held[r]=true
+                task.spawn(r.set,r.mode()=='hold' or not r.state())
+            end
+        end
+    end)
+    Library:Connection(UIS.InputEnded,function(i)
+        if Library._CapturedInput==i then Library._CapturedInput=nil end
+        local key=keyOf(i)
+        if not key then return end
+        down[key]=nil
+        for r in pairs(held) do if r.held==key then Keys.release(r) end end
+    end)
+    if UIS.WindowFocusReleased then Library:Connection(UIS.WindowFocusReleased,function()
+        table.clear(down);Library._CapturedInput=nil;cancelCapture();releaseAll()
+    end) end
+    if UIS.TextBoxFocused then Library:Connection(UIS.TextBoxFocused,function() cancelCapture();releaseAll() end) end
+    function Keys.shutdown()
+        cancelCapture();releaseAll();table.clear(down);table.clear(buckets);Library._CapturedInput=nil
+    end
+end
+
+-- Menu inputs are one-shot commands, not Hold/Always actions. The settings
+-- rows and CreateWindow options refer to these same two library-wide slots.
+do
+    local primary,backup='MenuKeybind','MenuKeybindAlt'
+    local rows=setmetatable({},{__mode='k'})
+    local function allowed(raw)
+        local key,ok=Keys.parse(raw)
+        if not ok or (key and (not Keys.isKeyboard(key) or key==Enum.KeyCode.Escape)) then return nil,false end
+        return key,true
+    end
+    function Keys.updateSlot(slot,raw)
+        local key,ok=allowed(raw)
+        if not ok then return false end
+        Library[slot]=key
+        for row,id in pairs(rows) do
+            if id==slot and row.Container.Parent then row:_ReflectKey(key) end
+        end
+        if not Library.Unloaded and Library._SyncMobileMenuButton then
+            local win=Library.CurrentlyOpen
+            if win and not win.Visible and not win.Minimized and not Library:HasMenuKeybind() and not Library.MobileMenuButton then
+                Library.CreateMobileMenuButton()
+            end
+            Library:_SyncMobileMenuButton()
+        end
+        return true
+    end
+    function Keys.attachMenu(row,slot)
+        rows[row]=slot
+        row.Container.Destroying:Connect(function() rows[row]=nil end)
+    end
+    function Library:SetMenuKeybind(key) return Keys.updateSlot(primary,key) end
+    function Library:SetMenuKeybindAlt(key) return Keys.updateSlot(backup,key) end
+    function Library:ResetMenuKeys()
+        self:SetMenuKeybind(Enum.KeyCode.RightShift)
+        self:SetMenuKeybindAlt(Enum.KeyCode.Insert)
+    end
+    function Keys.menuRow(section,slot,label,flag)
+        local row=section:Keybind({
+            Name=label,Flag=flag,Default=Library[slot],MenuSlot=slot,Mode='Toggle',NoUI=true,
+            Tooltip='Click to bind a keyboard key. Esc cancels. Backspace or Delete clears. Right-click for options.'
+        })
+        local entry=Library.Options[flag]
+        entry.Type='KeyPicker';entry.IsMenuSlot=true
+        function entry:GetKey() return row:GetKey() end
+        function entry:SetKey(k) return row:SetKey(k) end
+        function entry:GetMode() return 'toggle' end
+        function entry:SetValue(k) return row:SetKey(k) end
+        function entry:GetState() return Library.CurrentlyOpen~=nil and Library.CurrentlyOpen.Visible end
+        function entry:SetMode() return false end
+        entry.Value=Keys.name(row:GetKey());entry.Mode='Toggle'
+        row._MenuEntry=entry
+        return row
+    end
+end
+
 local function BuildSection(Host, SecOpts)
 	SecOpts = typeof(SecOpts) == "table" and SecOpts or { Name = tostring(SecOpts) };
 	local SecName = tostring(SecOpts.Name or SecOpts.Title or "section");
@@ -1964,91 +2165,98 @@ local function BuildSection(Host, SecOpts)
         popup.Destroying:Connect(function() close(true); Library:_StopMotion(popup,false) end)
 		return toggle,close,place
 	end
-	local function WireKey(btn,display,readKey,writeKey,mode,setMode,state,setState,attached)
-		local listening,held,conn,follow
-		local function release()
-			if held then held=nil; if mode()=='hold' then setState(false) end end
-		end
-		local function stop()
-			if not listening then return end
-			listening=false
-			if conn then conn:Disconnect(); conn=nil end
-			if follow then follow:Disconnect(); follow=nil end
-			if Library._KeyCapture==btn then Library._KeyCapture=nil end
-			Library:_DropPopup(btn)
-			local k=readKey()
-			display.Text=k and (Library.KeyNames[k] or k.Name) or 'None'
-			display.TextColor3=Color3.fromHex('FFFFFF')
-		end
-		local function listen()
-			if listening then stop(); return end
-			Library:_OwnPopup(btn,stop)
-			Library._KeyCapture=btn
-			listening=true
-			display.Text='...'; display.TextColor3=Library.Accent
-			follow=RunService.RenderStepped:Connect(function() if not Live(btn) then stop() end end)
-			conn=UIS.InputBegan:Connect(function(i,processed)
-				local t=i.UserInputType
-				if t==UT.Touch or i.KeyCode==KC.Escape or UIS:GetFocusedTextBox() then stop(); return end
-				if t~=UT.Keyboard and t~=UT.MouseButton1 and t~=UT.MouseButton2 and t~=UT.MouseButton3 then return end
-				if processed or not Live(btn) then stop(); return end
-				if t==UT.Keyboard and i.KeyCode.Value==0 then return end
-				stop(); release(); writeKey(t==UT.Keyboard and i.KeyCode or t)
-			end)
-		end
-		local function clear() stop(); release(); writeKey(nil) end
-		local actions={'Toggle','Hold','Always','Bind key','Clear'}
-		local popup=Library:CreateInstance('CanvasGroup',{Name='KeybindPopup_'..btn.Name,Parent=Host.Gui,
-			BackgroundColor3=Color3.fromHex('393939'),BorderSizePixel=0,Visible=false,ClipsDescendants=true,ZIndex=50})
-		local list=Library:CreateInstance('ScrollingFrame',{Parent=popup,Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),
-			CanvasSize=UDim2.fromOffset(0,#actions*ItemH),Active=true,ScrollBarThickness=4,ScrollingDirection=Enum.ScrollingDirection.Y,
-			BackgroundColor3=Color3.fromHex('131313'),BorderSizePixel=0,ZIndex=51})
-		local buttons={}
-		local function paint()
-			for _,b in buttons do b.TextColor3=b.Text:lower()==mode() and Library.Accent or Color3.fromHex('ADADAD') end
-		end
-		local menu,close=Flyout(btn,btn,popup,list,function() return #actions end,#actions,true,paint)
-		for j,text in actions do
-			local b=Library:CreateInstance('TextButton',{Name='Action_'..text,Parent=list,Text=text,
-				Size=UDim2.new(1,-4,0,ItemH),Position=UDim2.fromOffset(0,(j-1)*ItemH),BackgroundTransparency=1,
-				TextSize=TouchUI and 14 or 13,TextColor3=Color3.fromHex('FFFFFF'),ZIndex=52})
-			buttons[j]=b
-			Tap(b,function()
-				close()
-				if j==4 then listen() elseif j==5 then clear() else setMode(text) end
-			end)
-		end
-		local function touchLabel(x)
-			return not attached and x<btn.AbsolutePosition.X+btn.AbsoluteSize.X-64*Library:_GetUIScaleOf(btn)
-		end
-		Tap(btn,function(i)
-			if not i or i.UserInputType~=UT.Touch then listen(); return end
-			if touchLabel(Library:_Point(i)) and mode()=='toggle' then setState(not state()) else menu() end
-		end,attached and clear or menu)
-		btn.MouseButton2Click:Connect(attached and clear or menu)
-		local function matches(i)
-			local key=readKey()
-			return typeof(key)=='EnumItem' and ((key.EnumType==Enum.KeyCode and key==i.KeyCode and i.UserInputType==UT.Keyboard)
-				or (key.EnumType==UT and key==i.UserInputType))
-		end
-		local down=Library:Connection(UIS.InputBegan,function(i,processed)
-			if processed or held or Library._KeyCapture or not btn.Parent or UIS:GetFocusedTextBox() or not matches(i) then return end
-			if i.KeyCode==KC.F and (UIS:IsKeyDown(KC.LeftControl) or UIS:IsKeyDown(KC.RightControl)) then return end
-			if mode()=='always' then return end
-			held=i
-			setState(mode()=='hold' or not state())
-		end)
-		local up=Library:Connection(UIS.InputEnded,function(i)
-			if held and (held==i or (held.UserInputType~=UT.Touch and held.UserInputType==i.UserInputType and held.KeyCode==i.KeyCode)) then release() end
-		end)
-		local blur=UIS.WindowFocusReleased and Library:Connection(UIS.WindowFocusReleased,release)
-		btn.Destroying:Connect(function()
-			down:Disconnect(); up:Disconnect()
-			if blur then blur:Disconnect() end
-			stop(); release()
-		end)
-		return function() stop(); release(); paint() end,popup
-	end
+    local function WireKey(btn,display,readKey,writeKey,mode,setMode,state,setState,attached,slot)
+        local route={btn=btn,mode=mode,state=state,set=setState}
+        local listening,follow
+        local function paintKey()
+            display.Text=listening and 'Press key' or Keys.name(readKey())
+            display.TextColor3=listening and Library.Accent or Color3.fromHex('FFFFFF')
+            display.BackgroundColor3=Color3.fromHex('383838')
+            display.BackgroundTransparency=listening and 0 or 1
+        end
+        local function stop()
+            if not listening then return end
+            listening=nil
+            if follow then follow:Disconnect();follow=nil end
+            Keys.stop(btn)
+            if display.Parent then paintKey() end
+        end
+        local function clear()
+            stop();Keys.release(route);writeKey(nil)
+        end
+        local function accept(k)
+            if not listening or not Live(btn) then stop();return end
+            stop()
+            if k==KC.Backspace or k==KC.Delete then clear();return end
+            if slot and not Keys.isKeyboard(k) then
+                Library:Notify('Menu shortcuts use keyboard keys only.',2);return
+            end
+            if not slot and Keys.menuKey(k) then
+                Library:Notify('That key opens the menu. Choose another key.',2);return
+            end
+            writeKey(k)
+        end
+        local function listen()
+            if listening then stop();return end
+            if not Live(btn) or UIS:GetFocusedTextBox() then return end
+            Keys.capture(btn,accept,stop)
+            local session={}
+            listening=session;paintKey()
+            follow=RunService.RenderStepped:Connect(function()
+                if not Live(btn) or UIS:GetFocusedTextBox() then stop() end
+            end)
+            task.delay(8,function() if listening==session then stop() end end)
+        end
+        local actions=slot and {'Bind key','Clear','Reset'} or {'Toggle','Hold','Always','Bind key','Clear'}
+        local popup=Library:CreateInstance('CanvasGroup',{Name='KeybindPopup_'..btn.Name,Parent=Host.Gui,
+            BackgroundColor3=Color3.fromHex('393939'),BorderSizePixel=0,Visible=false,ClipsDescendants=true,ZIndex=50})
+        local list=Library:CreateInstance('ScrollingFrame',{Parent=popup,Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),
+            CanvasSize=UDim2.fromOffset(0,#actions*ItemH),Active=true,ScrollBarThickness=4,ScrollingDirection=Enum.ScrollingDirection.Y,
+            BackgroundColor3=Color3.fromHex('131313'),BorderSizePixel=0,ZIndex=51})
+        local buttons={}
+        local function paint()
+            for _,b in ipairs(buttons) do
+                local picked=not slot and b.Text:lower()==mode()
+                b.BackgroundTransparency=picked and 0 or 1
+                b.TextColor3=picked and Library.Accent or Color3.fromHex('D0D0D0')
+            end
+        end
+        local menu,close=Flyout(btn,btn,popup,list,function() return #actions end,#actions,true,paint)
+        for j,text in ipairs(actions) do
+            local b=Library:CreateInstance('TextButton',{Name='Action_'..text,Parent=list,Text=text,
+                Size=UDim2.new(1,-4,0,ItemH),Position=UDim2.fromOffset(0,(j-1)*ItemH),BackgroundTransparency=1,
+                BorderSizePixel=0,BackgroundColor3=Color3.fromHex('303030'),TextSize=TouchUI and 14 or 13,
+                TextColor3=Color3.fromHex('FFFFFF'),ZIndex=52})
+            buttons[j]=b
+            Tap(b,function()
+                close()
+                if text=='Bind key' then listen()
+                elseif text=='Clear' then clear()
+                elseif text=='Reset' then writeKey(slot=='MenuKeybind' and KC.RightShift or KC.Insert)
+                else setMode(text);paint() end
+            end)
+        end
+        local function options()
+            if not Live(btn) then return end
+            if listening then stop() else menu() end
+        end
+        Tap(btn,function(i)
+            if not i or i.UserInputType~=UT.Touch then listen();return end
+            local x=Library:_Point(i)
+            if not attached and not slot and x<btn.AbsolutePosition.X+btn.AbsoluteSize.X-64*Library:_GetUIScaleOf(btn) and mode()=='toggle' then
+                setState(not state())
+            else options() end
+        end,options)
+        btn.MouseButton2Click:Connect(options)
+        btn:GetPropertyChangedSignal('Visible'):Connect(function() if not btn.Visible then stop() end end)
+        btn.Destroying:Connect(function() stop();Keys.move(route,nil) end)
+        if not slot then Keys.move(route,readKey()) end
+        paintKey()
+        return function() stop();Keys.release(route) end,popup,function()
+            if not slot then Keys.move(route,readKey()) end
+            paintKey();paint()
+        end
+    end
 function SecRef:Toggle(Opts)
 		Opts = typeof(Opts) == "table" and Opts or {};
 		local Name     = tostring(Opts.Name or Opts.Title or Opts.Text or "Toggle");
@@ -2146,7 +2354,9 @@ function SecRef:Toggle(Opts)
 		Fill.BackgroundTransparency = State and 0 or 1;
 		Lbl.TextColor3              = State and OnColor or OffColor;
 		local Listeners = {};
+        local boundMode
 		local function SetState(V, Fire)
+            if boundMode=='always' then V=true end
 			V = V == true;
 			if V == State then return end;
 			State = V;
@@ -2154,7 +2364,7 @@ function SecRef:Toggle(Opts)
 			Render();
 			if Fire ~= false then Callback(State) end;
 			for _, Fn in Listeners do Fn(State) end;
-			Library:NotifyKeybind();
+            if boundMode then Library:NotifyKeybind() end
 		end;
 		if Opts.Tooltip then Library:Tooltip(Row, Opts.Tooltip) end;
 		local Obj = { Container = Row, Box = Box, Fill = Fill };
@@ -2164,8 +2374,8 @@ function SecRef:Toggle(Opts)
 		function Obj:Get() return State end;
 		function Obj:Set(V) SetState(V) end;
 		Library.Options[Flag] = {
-			Save = function() return State end;
-			Load = function(Data) SetState(Data == true) end;
+            Save=function() return boundMode~='hold' and State end,
+            Load=function(data) if boundMode~='hold' then SetState(data==true) end end,
 		};
 		function Obj:OnChange(Fn)
 			if typeof(Fn) ~= "function" then return end;
@@ -2178,15 +2388,12 @@ function SecRef:Toggle(Opts)
 			BindOpts = typeof(BindOpts) == "table" and BindOpts or {};
 			local BindMode = string.lower(tostring(BindOpts.Mode or "Toggle"));
 			if BindMode ~= "toggle" and BindMode ~= "hold" and BindMode ~= "always" then BindMode = "toggle" end;
-			local Key      = BindOpts.Default;
+            local Key=Keys.parse(BindOpts.Default)
+            boundMode=BindMode
 			local BindFlag      = tostring(BindOpts.Flag or (Flag .. "_Key"));
 			local BindOnChanged = typeof(BindOpts.OnChanged) == "function" and BindOpts.OnChanged or nil;
 			local MenuVisible   = BindOpts.MenuVisible ~= false and BindOpts.NoUI ~= true;
-			local function KeyText(K)
-				if K == nil then return "None" end;
-				if typeof(K) == "EnumItem" then return Library.KeyNames[K] or K.Name end;
-				return tostring(K);
-			end;
+            local KeyText=Keys.name
 			local KBoxW = TouchUI and 62 or 52;
 			local Off = self._RightOffset or 0;
 			local KBtn = Library:CreateInstance("TextButton", {
@@ -2237,16 +2444,11 @@ function SecRef:Toggle(Opts)
 			});
 			if ProggyCleanFont then KLbl.FontFace = ProggyCleanFont end;
 			KLbl.TextTruncate=Enum.TextTruncate.AtEnd
-			local Listening=false
-			local CancelListen,KeyPopup=WireKey(KBtn,KLbl,function() return Key end,
-				function(k) if Key~=k then self.KeybindObj.SetKey(k) end end,
-				function() return BindMode end,function(m) self.KeybindObj.SetMode(m) end,
-				function() return State end,SetState,true)
-			self.KeybindPopup=KeyPopup
-			local function Refresh()
-				CancelListen()
-				KLbl.Text=KeyText(Key)
-			end
+            local CancelListen,KeyPopup,Refresh=WireKey(KBtn,KLbl,function() return Key end,
+                function(k) self.KeybindObj.SetKey(k) end,
+                function() return BindMode end,function(m) self.KeybindObj.SetMode(m) end,
+                function() return State end,SetState,true)
+            self.KeybindPopup=KeyPopup
 			local BindEntry = Library:RegisterKeybind({
 				Name     = Name;
 				Mode     = BindMode;
@@ -2261,6 +2463,7 @@ function SecRef:Toggle(Opts)
 					Library:NotifyKeybind();
 				end;
 			});
+            KBtn.Destroying:Connect(function() Library:UnregisterKeybind(BindEntry) end)
 			if BindMode == "always" then SetState(true) end;
 			self._RightOffset = Off + KBoxW + 4;
 			Lbl.Size = UDim2.new(1, -20 - self._RightOffset, 1, 0);
@@ -2270,23 +2473,27 @@ function SecRef:Toggle(Opts)
 				GetKey   = function() return Key end;
 				GetState = function() return State end;
 				GetMode  = function() return BindMode end;
-				SetKey   = function(K)
-					CancelListen()
-					Key = K;
-					Refresh();
-					if BindOnChanged then BindOnChanged(Key) end;
-					Library:NotifyKeybind();
-				end;
+                SetKey = function(value)
+                    local k,ok=Keys.parse(value)
+                    if not ok then return false end
+                    CancelListen()
+                    if Key==k then return true end
+                    Key=k;Refresh()
+                    if BindOnChanged then BindOnChanged(k) end
+                    Library:NotifyKeybind()
+                    return true
+                end;
 				SetMode = function(M)
 					M = string.lower(tostring(M or "toggle"));
 					if M ~= "toggle" and M ~= "hold" and M ~= "always" then return end;
-					if BindMode==M then return end
+                    if BindMode==M then return end
                     CancelListen()
-                    BindMode=M
-                    if M=='hold' then SetState(false) end
-                    BindEntry.Mode = M;
-					if M == "always" then SetState(true) end;
-					Library:NotifyKeybind();
+                    local prior=BindMode
+                    BindMode=M;BindEntry.Mode=M;boundMode=M
+                    if M=='hold' or prior=='always' then SetState(false) end
+                    if M=='always' then SetState(true) end
+                    if BindOpts.OnModeChanged then BindOpts.OnModeChanged(M) end
+                    Refresh();Library:NotifyKeybind()
 				end;
 				GetMenuVisible = function() return MenuVisible end;
 				SetMenuVisible = function(V) BindEntry.SetMenuVisible(V) end;
@@ -2297,31 +2504,15 @@ function SecRef:Toggle(Opts)
 					Library:NotifyKeybind();
 				end;
 			};
-			Library.Options[BindFlag] = {
-				Save = function()
-					local Out = { _t = "Key", m = BindMode };
-					if typeof(Key) == "EnumItem" then
-						Out.k = (Key.EnumType==Enum.KeyCode and "KeyCode." or "UserInputType.") .. Key.Name;
-					end;
-					return Out;
-				end;
-				Load = function(Data)
-					if typeof(Data) ~= "table" or Data._t ~= "Key" then return end;
-					if Data.m and self.KeybindObj and self.KeybindObj.SetMode then self.KeybindObj.SetMode(Data.m) end;
-					local NewKey = nil;
-					if typeof(Data.k) == "string" then
-						local EType, EName = string.match(Data.k, "^(%w+)%.(%w+)$");
-						if EType and EName then
-							pcall(function() NewKey = Enum[EType][EName] end);
-						end;
-					end;
-					CancelListen()
-					Key = NewKey;
-					Refresh();
-					if BindOnChanged then BindOnChanged(Key) end;
-					Library:NotifyKeybind();
-				end;
-			};
+            Library.Options[BindFlag]={
+                Save=function() return Keys.save(Key,BindMode) end,
+                Load=function(data)
+                    local k,ok=Keys.decode(data)
+                    if not ok then return end
+                    if typeof(data)=='table' and data.m then self.KeybindObj.SetMode(data.m) end
+                    self.KeybindObj.SetKey(k)
+                end,
+            }
 			return self;
 		end;
 		function Obj:AddColorpicker(CpOpts)
@@ -4294,17 +4485,13 @@ end;
 		local Callback = typeof(Opts.Callback) == "function" and Opts.Callback or function() end;
 		local OnChanged = typeof(Opts.OnChanged) == "function" and Opts.OnChanged or nil;
 		local Flag     = tostring(Opts.Flag or Opts.Pointer or ("_" .. Name));
-		local Key      = Opts.Default;
+        local slot=Opts.MenuSlot
+        if slot then Mode='toggle' end
+        local Key=Keys.parse(Opts.Default)
 		local State    = Mode == "always";
 		local MenuVisible = Opts.MenuVisible ~= false and Opts.NoUI ~= true;
 		Library.Flags[Flag] = State;
-		local function KeyDisplay(K)
-			if K == nil then return "None" end;
-			if typeof(K) == "EnumItem" then
-				return Library.KeyNames[K] or K.Name;
-			end;
-			return tostring(K);
-		end;
+        local KeyDisplay=Keys.name
 		local function SetState(V, Fire)
 			V = V == true;
 			if V == State then return end;
@@ -4382,13 +4569,13 @@ end;
 		if ProggyCleanFont then Display.FontFace = ProggyCleanFont end;
 		Display.TextTruncate=Enum.TextTruncate.AtEnd
 		local Obj
-		local CancelListen,Popup=WireKey(Row,Display,function() return Key end,function(k) Obj:SetKey(k) end,
-			function() return Mode end,function(m) Obj:SetMode(m) end,function() return State end,SetState,false)
+        local CancelListen,Popup,RefreshKey=WireKey(Row,Display,function() return Key end,function(k) Obj:SetKey(k) end,
+            function() return Mode end,function(m) Obj:SetMode(m) end,function() return State end,SetState,false,slot)
 		if Opts.Tooltip then Library:Tooltip(Row, Opts.Tooltip) end;
 		if Opts.Dependency and typeof(Opts.Dependency.OnChange) == "function" then
 			Opts.Dependency:OnChange(function(S) Row.Visible = S end);
 		end;
-		local BindEntry = Library:RegisterKeybind({
+        local BindEntry=not slot and Library:RegisterKeybind({
 			Name     = Name;
 			GetMode  = function() return Mode end;
 			GetKey   = function() return Key end;
@@ -4402,59 +4589,54 @@ end;
 			end;
 		});
 		Obj = { Container = Row, Box = Box, Display = Display, Popup = Popup };
-		Row.Destroying:Connect(function() Library:UnregisterKeybind(BindEntry) end)
-		function Obj:Get() return State end;
-		function Obj:GetKey() return Key end;
-		function Obj:SetKey(K)
-			CancelListen()
-			if Key==K then return end
-			Key=K
-			Display.Text=KeyDisplay(Key)
-			if OnChanged then OnChanged(Key) end;
-			Library:NotifyKeybind();
-		end;
+        if slot then Keys.attachMenu(Obj,slot)
+        else Row.Destroying:Connect(function() Library:UnregisterKeybind(BindEntry) end) end
+        function Obj:Get() return State end
+        function Obj:GetKey() if slot then return Library[slot] end;return Key end
+        function Obj:_ReflectKey(k)
+            CancelListen()
+            local changed=Key~=k
+            Key=k;RefreshKey()
+            if self._MenuEntry then self._MenuEntry.Value=Keys.name(k) end
+            if changed and OnChanged then OnChanged(k) end
+            if changed and not slot then Library:NotifyKeybind() end
+        end
+        function Obj:SetKey(value)
+            if slot then return Keys.updateSlot(slot,value) end
+            local k,ok=Keys.parse(value)
+            if not ok then return false end
+            self:_ReflectKey(k);return true
+        end
 		function Obj:GetMode() return Mode end;
 		function Obj:SetMode(M)
-			M = string.lower(tostring(M or "toggle"));
-			if M ~= "toggle" and M ~= "hold" and M ~= "always" then return end;
-			if Mode==M then return end
-			CancelListen()
-			Mode=M
-			if Mode=='hold' then SetState(false) end
-			if Mode == "always" then SetState(true) end;
-			Library:NotifyKeybind();
-		end;
-		function Obj:SetState(V) if Mode == "toggle" then SetState(V) end end;
-		function Obj:GetMenuVisible() return MenuVisible end;
-		function Obj:SetMenuVisible(V) BindEntry.SetMenuVisible(V) end;
-		function Obj:SetText(T)
-			Name = tostring(T);
-			Lbl.Text = Name;
-			BindEntry.Name = Name;
-			Library:NotifyKeybind();
-		end;
-		Library.Options[Flag] = {
-			Save = function()
-				local Out = { _t = "Key", m = Mode };
-				if typeof(Key) == "EnumItem" then
-					Out.k = (Key.EnumType==KC and "KeyCode." or "UserInputType.") .. Key.Name;
-				end;
-				return Out;
-			end;
-			Load = function(Data)
-				if typeof(Data) ~= "table" or Data._t ~= "Key" then return end;
-				if Data.m then Obj:SetMode(Data.m) end;
-				local NewKey = nil;
-				if typeof(Data.k) == "string" then
-					local EType, EName = string.match(Data.k, "^(%w+)%.(%w+)$");
-					if EType and EName then
-						pcall(function() NewKey = Enum[EType][EName] end);
-					end;
-				end;
-				Obj:SetKey(NewKey);
-				Library:NotifyKeybind();
-			end;
-		};
+            if slot then return false end
+            M=string.lower(tostring(M or 'toggle'))
+            if M~='toggle' and M~='hold' and M~='always' then return false end
+            if Mode==M then return true end
+            CancelListen()
+            local prior=Mode
+            Mode=M
+            if Mode=='hold' or prior=='always' then SetState(false) end
+            if Mode=='always' then SetState(true) end
+            if Opts.OnModeChanged then Opts.OnModeChanged(M) end
+            RefreshKey();Library:NotifyKeybind();return true
+        end
+        function Obj:SetState(V) if not slot and Mode=='toggle' then SetState(V) end end
+        function Obj:GetMenuVisible() return MenuVisible end
+        function Obj:SetMenuVisible(V) if BindEntry then BindEntry.SetMenuVisible(V) end end
+        function Obj:SetText(T)
+            Name=tostring(T);Lbl.Text=Name
+            if BindEntry then BindEntry.Name=Name;Library:NotifyKeybind() end
+        end
+        Library.Options[Flag]={
+            Save=function() return Keys.save(Obj:GetKey(),Mode) end,
+            Load=function(data)
+                local k,ok=Keys.decode(data)
+                if not ok then return end
+                if not slot and typeof(data)=='table' and data.m then Obj:SetMode(data.m) end
+                Obj:SetKey(k)
+            end,
+        }
 		return Obj;
 	end;
 	function SecRef:List(Opts)
@@ -4995,6 +5177,8 @@ function Library:Window(Opts)
     if Opts.ConfigFolder~=nil then self:SetConfigFolder(Opts.ConfigFolder) end
     if Opts.PageStyle~=nil then self:SetPageStyle(Opts.PageStyle) end
     if Opts.TabStyle~=nil then self:SetTabStyle(Opts.TabStyle) end
+    if Opts.MenuKeybind~=nil then self:SetMenuKeybind(Opts.MenuKeybind) end
+    if Opts.MenuKeybindAlt~=nil then self:SetMenuKeybindAlt(Opts.MenuKeybindAlt) end
     local touch = IsMobilePlatform
     local function ui(class, parent, props)
         props.Parent = parent
@@ -5378,7 +5562,7 @@ function Library:Window(Opts)
         if enter and Window._SearchMatches[1] then Window:RevealSearchResult(Window._SearchMatches[1]) end
     end)
     bind(UserInputService.InputBegan,function(i,processed)
-        if Library._KeyCapture or not Window.Visible or Library.CurrentlyOpen~=Window then return end
+        if Library._KeyCapture or Library._CapturedInput==i or not Window.Visible or Library.CurrentlyOpen~=Window then return end
         if i.KeyCode==Enum.KeyCode.Escape then
             Library:_DismissPopup(); Window:ClearSearch()
             if SearchInput:IsFocused() then SearchInput:ReleaseFocus() end
@@ -6200,8 +6384,7 @@ function Library:Window(Opts)
             if self.Mini then self.Mini:Show(false) end
         end
         if not state then
-            local k=Library.MenuKeybind
-            if not self.Minimized and (typeof(k)~='EnumItem' or k.EnumType~=Enum.KeyCode or k.Value==0 or not UserInputService.KeyboardEnabled) and not Library.MobileMenuButton then
+            if not self.Minimized and not Library:HasMenuKeybind() and not Library.MobileMenuButton then
                 Library.CreateMobileMenuButton()
             end
             stopResize(); Library:_DismissPopup(); self:ClearSearch()
@@ -6646,12 +6829,10 @@ function Library:KeybindList(Opts)
 		for _, D in Frame:GetDescendants() do Cap(D) end;
 		return Map;
 	end;
-	function Obj:Refresh()
-		Rebuild();
-		if self._Visible and Gui.Enabled and not ActiveFade then
-			FadeOriginals = CaptureFade();
-		end;
-	end;
+    function Obj:Refresh()
+        Rebuild()
+        if self._Visible and Gui.Enabled and not ActiveFade then FadeOriginals=nil end
+    end
 	function Obj:SetTitle(NewTitle) TitleLbl.Text = tostring(NewTitle) end;
 	function Obj:SetCollapsed(Collapsed)
 		self.Collapsed = Collapsed == true;
@@ -6704,7 +6885,10 @@ function Library:KeybindList(Opts)
 		FadeOriginals = Library:_RefreshFadeMap(FadeOriginals, CaptureFade());
 		if State then
 			Gui.Enabled = true;
-			ActiveFade = Library:_FadeGroup(FadeOriginals, "in", 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, function() ActiveFade = nil end);
+            ActiveFade=Library:_FadeGroup(FadeOriginals,'in',0.22,Enum.EasingStyle.Quint,Enum.EasingDirection.Out,function()
+                ActiveFade=nil
+                if self._Visible and not self.Destroyed then Rebuild();FadeOriginals=nil end
+            end)
 		else
 			ActiveFade = Library:_FadeGroup(FadeOriginals, "out", 0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, function()
 				if not self._Visible then Gui.Enabled = false end;
@@ -7721,13 +7905,14 @@ ApplySettingsContents = function(self)
 				end;
 			});
 		end;
-		local MenuKeybindRow = SecMenu:Keybind({
-			Name     = "Menu Keybind";
-			Default  = Library.MenuKeybind;
-			Mode     = "Always";
-			Callback  = function() end;
-			OnChanged = function(K) Library.MenuKeybind = K end;
-		});
+        local MenuKeybindRow=Keys.menuRow(SecMenu,'MenuKeybind','Menu Keybind','_Menu Keybind')
+        local backupFlag='MenuKey'
+        local previous=rawget(Library.Options,backupFlag)
+        if previous and not previous.IsMenuSlot then backupFlag='_Menu Keybind Alt' end
+        local MenuKeybindAltRow=Keys.menuRow(SecMenu,'MenuKeybindAlt','Backup Menu Key',backupFlag)
+        SecMenu:Button({Name='Reset menu keys',Callback=function()
+            Library:ResetMenuKeys();Library:Notify('Menu keys: RightShift / Insert',2)
+        end});
 		SecMenu:Button({
 			Name = "Unload"; Confirm = true;
 			Tooltip = "Destroy the whole UI (Library:Unload)";
@@ -7808,6 +7993,7 @@ ApplySettingsContents = function(self)
 			UIScale        = UIScaleSlider;
 			LiteAnimations = LiteToggle;
 			MenuKeybind    = MenuKeybindRow;
+            MenuKeybindAlt = MenuKeybindAltRow;
 			FloatingButton = MenuBtnToggle;
 			Unload = function() Library:Unload() end;
 		};
@@ -9291,20 +9477,24 @@ function Library:SerializeConfig()
 	return Save;
 end;
 function Library:ApplyConfig(Data)
-	if typeof(Data) ~= "table" then return end;
-	for K, V in Data do
-		if not self.ConfigSkipFlags[K] then
-			local Entry = self.Options[K];
-			if Entry then
-				pcall(Entry.Load, V);
-			elseif typeof(V) == "table" and V._t == "Color3" then
-				self.Flags[K] = Color3.fromHex(V.v);
-			else
-				self.Flags[K] = V;
-			end;
-		end;
-	end;
-end;
+    if typeof(Data)~='table' then return end
+    local restored={}
+    for id,value in pairs(Data) do
+        local entry=self.Options[id]
+        if not self.ConfigSkipFlags[id] and entry and entry.Load and
+            (entry.Type=='KeyPicker' or (type(value)=='table' and value._t=='Key')) then
+            pcall(entry.Load,value);restored[id]=true
+        end
+    end
+    for id,value in pairs(Data) do
+        if not restored[id] and not self.ConfigSkipFlags[id] then
+            local entry=self.Options[id]
+            if entry then pcall(entry.Load,value)
+            elseif typeof(value)=='table' and value._t=='Color3' then self.Flags[id]=Color3.fromHex(value.v)
+            else self.Flags[id]=value end
+        end
+    end
+end
 function Library:SaveConfig(Name)
     local path=nativeConfigPath(self,Name)
     if not path then return false, 'Invalid config name' end
@@ -9333,6 +9523,7 @@ end;
 function Library:Unload()
     if self.Unloaded then return end
     if getgenv().Library==self then getgenv().Library=nil end
+    Keys.shutdown()
      self:_DismissPopup(); self:Log("Unload requested");
     self.Unloaded=true; self:_FinishMotion(false); table.clear(self.AccentGradients)
 	for _, Fn in ipairs(self.UnloadCallbacks or {}) do
@@ -10636,17 +10827,6 @@ Library._ReduceAnimations = false;
 Library.CantDragForced = false;
 Library.CanDrag = true;
 Library.IsDragging = false;
-Library.MenuKeybind = Enum.KeyCode.RightShift;
-Library:Connection(UserInputService.InputBegan,function(Input,GameProc)
-    if GameProc or Library._KeyCapture then return end
-    if Input.UserInputType~=Enum.UserInputType.Keyboard or UserInputService:GetFocusedTextBox() then return end
-    if Input.KeyCode==Enum.KeyCode.F and (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)) then return end
-	local K = Library.MenuKeybind;
-	if K == nil or typeof(K) ~= "EnumItem" or K.EnumType ~= Enum.KeyCode then return end;
-	if Input.KeyCode ~= K then return end;
-	local Win = Library.CurrentlyOpen;
-	if Win then Win:Toggle() end;
-end);
 function Library:SetReduceAnimations(B)
     Library._ReduceAnimations = B and true or false
     if Library._ReduceAnimations then Library:_FinishMotion(true) end
@@ -10814,8 +10994,7 @@ do
                 break
             end
         end
-        local key=self.MenuKeybind
-        local hasKey=typeof(key)=='EnumItem' and key.EnumType==Enum.KeyCode and key.Value~=0 and UserInputService.KeyboardEnabled
+        local hasKey=self:HasMenuKeybind()
         local normal=IsMobilePlatform and self._MobileMenuButtonEnabled~=false
         local rescue=ready and not active.Visible and not hasKey
         local show=ready and not occupied and (normal or rescue)
@@ -10993,16 +11172,10 @@ do
 	local function FireCbs(Cbs, ...)
 		for _, Fn in ipairs(Cbs) do task.spawn(Fn, ...) end;
 	end;
-	local MouseAliases = { MB1 = "MouseButton1", MB2 = "MouseButton2", MB3 = "MouseButton3" };
-	local function KeyFromString(K)
-		if typeof(K) == "EnumItem" then return K end;
-		if typeof(K) ~= "string" then return nil end;
-		local Ok, E = pcall(function() return Enum.KeyCode[K] end);
-		if Ok and E then return E end;
-		local Ok2, E2 = pcall(function() return Enum.UserInputType[MouseAliases[K] or K] end);
-		if Ok2 and E2 then return E2 end;
-		return nil;
-	end;
+    local function KeyFromString(value)
+        local k=Keys.parse(value)
+        return k
+    end
 	local function KeyToString(K)
 		if typeof(K) == "EnumItem" then
 			return (Library.KeyNames and Library.KeyNames[K]) or K.Name;
@@ -11049,35 +11222,36 @@ do
 	local function WrapKeyProxy(Idx, Entry, KProxy, KeyObj)
 		KProxy.Save = function() return Entry.Save() end;
 		KProxy.Load = function(Data) Entry.Load(Data) end;
-		KProxy.MenuVisible = not KeyObj.GetMenuVisible or KeyObj.GetMenuVisible() ~= false;
-		function KProxy:GetState() return KeyObj.GetState() end;
-		function KProxy:SetKey(K)
-            if K==nil or K=='None' then KeyObj.SetKey(nil); return end
-            local k=KeyFromString(K)
-            if k then KeyObj.SetKey(k) end
+        KProxy.MenuVisible = not KeyObj.GetMenuVisible or KeyObj.GetMenuVisible() ~= false;
+        function KProxy:GetState() return KeyObj.GetState() end
+        function KProxy:GetKey() return KeyObj.GetKey() end
+        function KProxy:SetKey(value)
+            local k,ok=Keys.parse(value)
+            if not ok then return false end
+            return KeyObj.SetKey(k)
         end
 		function KProxy:GetMode()
 			return KeyObj.GetMode and KeyObj.GetMode() or self.Mode;
 		end;
-		function KProxy:SetMode(M)
-			if KeyObj.SetMode then KeyObj.SetMode(M) end;
-			self.Mode = tostring(M or self.Mode);
-		end;
-		function KProxy:SetValue(V)
-			if typeof(V) == "table" then
-				local NewMode = V[2] or V.Mode;
-				if NewMode then self:SetMode(NewMode) end;
-				self:SetKey(V[1] or V.Key);
-			else
-				self:SetKey(V);
-			end;
-		end;
+        function KProxy:SetMode(M)
+            if KeyObj.SetMode then KeyObj.SetMode(M) end
+            local current=self:GetMode()
+            self.Mode=current:sub(1,1):upper()..current:sub(2)
+        end
+        function KProxy:SetValue(V)
+            if typeof(V)=='table' then
+                local mode=V[2] or V.Mode
+                if mode then self:SetMode(mode) end
+                if V[1]~=nil then return self:SetKey(V[1]) end
+                if V.Key~=nil then return self:SetKey(V.Key) end
+            else return self:SetKey(V) end
+        end
 		function KProxy:SetMenuVisibility(V)
 			self.MenuVisible = V == true;
 			if KeyObj.SetMenuVisible then KeyObj.SetMenuVisible(self.MenuVisible) end;
 		end;
 		function KProxy:GetMenuVisibility()
-			return KeyObj.GetMenuVisible and KeyObj.GetMenuVisible() or self.MenuVisible;
+            if KeyObj.GetMenuVisible then return KeyObj.GetMenuVisible() end;return self.MenuVisible
 		end;
 		function KProxy:SetText(T)
 			if KeyObj.SetText then KeyObj.SetText(T) end;
@@ -11171,6 +11345,7 @@ do
 					MenuVisible = KOpts.MenuVisible;
 					NoUI = KOpts.NoUI;
 					Flag    = KIdx;
+                OnModeChanged=function(m) KProxy.Mode=m:sub(1,1):upper()..m:sub(2) end;
 					OnChanged = function(K)
 						KProxy.Value = KeyToString(K);
 						FireCbs(KProxy._Cbs, KProxy.Value);
@@ -11354,6 +11529,7 @@ do
 				MenuVisible = Opts.MenuVisible; NoUI = Opts.NoUI;
 				Tooltip = Opts.Tooltip; Flag = Idx;
 				Callback = function(State) if UserCb then UserCb(State) end end;
+                OnModeChanged=function(m) KProxy.Mode=m:sub(1,1):upper()..m:sub(2) end;
 				OnChanged = function(K)
 					KProxy.Value = KeyToString(K);
 					FireCbs(KProxy._Cbs, KProxy.Value);
@@ -11361,8 +11537,9 @@ do
 			});
 			KProxy._Obj = Obj;
 			return WrapKeyProxy(Idx, Library.Options[Idx], KProxy, {
+                GetKey = function() return Obj:GetKey() end;
 				GetState = function() return Obj:Get() end;
-				SetKey   = function(K) Obj:SetKey(K) end;
+                SetKey = function(K) return Obj:SetKey(K) end;
 				GetMode  = function() return Obj:GetMode() end;
 				SetMode  = function(M) Obj:SetMode(M) end;
 				GetMenuVisible = function() return Obj:GetMenuVisible() end;
@@ -11746,6 +11923,7 @@ do
             MiniTitle = Opts.MiniTitle; MiniIcon = Opts.MiniIcon;
             Footer = Opts.Footer; Version = Opts.Version; ConfigFolder = Opts.ConfigFolder;
             PageStyle = Opts.PageStyle; TabStyle = Opts.TabStyle;
+            MenuKeybind = Opts.MenuKeybind; MenuKeybindAlt = Opts.MenuKeybindAlt;
 			DisableSearch = Opts.DisableSearch; SearchPlaceholder = Opts.SearchPlaceholder; MobileFit = Opts.MobileFit;
 		});
 	end;
