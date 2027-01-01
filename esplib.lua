@@ -23,7 +23,7 @@ local LocalPlayer      = Players.LocalPlayer
 local Camera           = Workspace.CurrentCamera
 local UIContainer      = gethui and gethui() or CoreGui
 local LPHNoVirtualize  = LPH_NO_VIRTUALIZE
-local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.7" }
+local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.8" }
 local ChamsContainer, ScreenGui
 local PlayerRemovingConnection, InputBeganConnection, directoryAdded, directoryRemoved, ownedLoop
 print("[XoneScriptK] ESP v" .. XoneScriptKESP.Version)
@@ -61,12 +61,11 @@ local ESPConfig = {
 	Players = true, LocalPlayer = false,
 	LimitFPS = 42,
 	DynamicBoxes = false, DynamicBoxesCheap = false, DynamicBoxesIncludeAll = false,
-	VisibilityCheckRate = 0.3,
 
-	Boxes = false, BoxType = "Corner",
+	Boxes = false, BoxType = "Normal",
 	BoxColor = Color3.fromRGB(255,255,255), BoxThickness = 1,
 	Glow = false, GlowColor = Color3.fromRGB(255,255,255), GlowTransparency = 0.72, GlowGradient = false,
-	Outlines = { Style = "None", Color = Color3.fromRGB(0,0,0), Thickness = 1 },
+	Outlines = { Style = "Full", Color = Color3.fromRGB(0,0,0), Thickness = 1 },
 
 	BoxFill = {
 		Opacity = 1, -- multiplier for the existing gradient / solid opacity
@@ -408,18 +407,99 @@ local function GetInstanceFromPath(path)
 	return current ~= game and current or nil
 end
 
--- ─── CreateLine ──────────────────────────────────────────────────────────────
-local function CreateLine(parent)
-	local line = Instance.new("Frame")
-	line.BorderSizePixel  = 0
-	line.BackgroundColor3 = ESPConfig.BoxColor
-	line.Parent           = parent
-	local outline = Instance.new("Frame")
-	outline.BorderSizePixel  = 0
-	outline.BackgroundColor3 = ESPConfig.Outlines.Color
-	outline.ZIndex           = 0
-	outline.Parent           = line
-	return line, outline
+-- The same pixel geometry is used by the player HUD and both menu previews.
+-- Paint every black backing strip BEFORE the white line layer. An outline is
+-- never a child of a white line, so it cannot paint over that line at corners.
+local BoxRenderer={}
+do
+    local function pair(parent,kind,i)
+        local back=Instance.new("Frame")
+        back.Name=kind.."Edge"..i;back.Visible=false;back.BorderSizePixel=0
+        back.BackgroundColor3=Color3.fromRGB(0,0,0);back.ZIndex=1;back.Parent=parent
+        local line=Instance.new("Frame")
+        line.Name=kind.."Line"..i;line.Visible=false;line.BorderSizePixel=0
+        line.BackgroundColor3=Color3.fromRGB(255,255,255);line.ZIndex=2;line.Parent=parent
+        return line,back
+    end
+    function BoxRenderer.init(obj,parent)
+        for i=1,4 do obj.Lines[i],obj.Outlines[i]=pair(parent,"Full",i) end
+        for i=1,8 do obj.CornerLines[i],obj.CornerOutlines[i]=pair(parent,"Corner",i) end
+    end
+    local function off(lines,edges)
+        for i,l in ipairs(lines) do l.Visible=false;edges[i].Visible=false end
+    end
+    function BoxRenderer.hide(obj)
+        if obj.ActiveLines then off(obj.ActiveLines,obj.ActiveEdges) end
+        obj.ActiveLines=nil; obj.ActiveEdges=nil
+    end
+    local function strip(obj,i,x,y,w,h)
+        local line,back=obj.ActiveLines[i],obj.ActiveEdges[i]
+        local o=obj.EdgeSize
+        line.Position=UDim2.fromOffset(x,y);line.Size=UDim2.fromOffset(w,h)
+        line.BackgroundColor3=obj.Ink;line.Visible=true
+        back.Visible=o>0
+        if o>0 then
+            back.Position=UDim2.fromOffset(x-o,y-o);back.Size=UDim2.fromOffset(w+2*o,h+2*o)
+            back.BackgroundColor3=obj.EdgeColor
+        end
+    end
+    function BoxRenderer.draw(obj,x,y,w,h,t,ink)
+        if not GetCfg("Boxes") or w<1 or h<1 then BoxRenderer.hide(obj);return end
+        local corner=GetCfg("BoxType")=="Corner"
+        local lines=corner and obj.CornerLines or obj.Lines
+        if obj.ActiveLines and obj.ActiveLines~=lines then BoxRenderer.hide(obj) end
+        local o=GetCfg("Outlines.Style")~="None" and GetCfg("Outlines.Enabled")~=false and GetCfg("Outlines.Thickness") or 0
+        local border=GetCfg("Outlines.Color")
+        if obj.ActiveLines==lines and obj.BX==x and obj.BY==y and obj.BW==w and obj.BH==h and obj.BT==t
+            and obj.Ink==ink and obj.EdgeSize==o and obj.EdgeColor==border then return end
+        obj.BX,obj.BY,obj.BW,obj.BH,obj.BT=x,y,w,h,t
+        obj.ActiveLines=lines;obj.ActiveEdges=corner and obj.CornerOutlines or obj.Outlines
+        obj.Ink,obj.EdgeSize,obj.EdgeColor=ink,o,border
+        if corner then
+            -- Quarter-length arms and the original attachment's end coordinates.
+            local cw=math.min(w+t,math.max(math.floor(w*.25),t*3))
+            local ch=math.min(h+t,math.max(math.floor(h*.25),t*3))
+            strip(obj,1,x,y,cw,t);strip(obj,2,x,y,t,ch)
+            strip(obj,3,x+w-cw+t,y,cw,t);strip(obj,4,x+w,y,t,ch)
+            strip(obj,5,x,y+h,cw,t);strip(obj,6,x,y+h-ch+t,t,ch)
+            strip(obj,7,x+w-cw+t,y+h,cw,t);strip(obj,8,x+w,y+h-ch+t,t,ch)
+        else
+            strip(obj,1,x,y,w,t);strip(obj,2,x,y+h,w+t,t)
+            strip(obj,3,x,y,t,h);strip(obj,4,x+w,y,t,h+t)
+        end
+    end
+    function BoxRenderer.bind(p)
+        local native={}
+        for _,c in ipairs(p.Root:GetChildren()) do
+            if c:IsA("UIStroke") then
+                native[#native+1]={c,"Enabled"}
+            elseif c:IsA("Frame") and c.ZIndex==3 and c:FindFirstChildOfClass("UIStroke") then
+                native[#native+1]={c,"Visible"}
+            end
+        end
+        local layer=Instance.new("Frame")
+        layer.Name="XoneScriptK_Box";layer.BackgroundTransparency=1;layer.BorderSizePixel=0
+        layer.Size=UDim2.new(1,0,1,0);layer.ZIndex=1;layer.Parent=p.Root
+        local glow=p.Root:FindFirstChild("Glow")
+        if glow then p.PreviewGlow=glow;p.GlowZ=glow.ZIndex;glow.ZIndex=0 end
+        local obj={Layer=layer,Native=native,Lines={},Outlines={},CornerLines={},CornerOutlines={}}
+        BoxRenderer.init(obj,layer);p.BoxObject=obj
+    end
+    function BoxRenderer.preview(p,scale,force)
+        local obj=p.BoxObject
+        if not obj then return end
+        if force or obj.Mode~=p.View.Settings.BoxType or obj.Enabled~=p.View.Settings.Box then
+            -- SyncFromESP updates the stock outlines. Suppress only those strokes.
+            for _,entry in ipairs(obj.Native) do
+                if entry[1].Parent then entry[1][entry[2]]=false end
+            end
+            obj.Mode=p.View.Settings.BoxType;obj.Enabled=p.View.Settings.Box
+        end
+        local size=p.Root.Size
+        local w=size.X.Scale==0 and size.X.Offset or math.floor(p.Root.AbsoluteSize.X/scale+.5)
+        local h=size.Y.Scale==0 and size.Y.Offset or math.floor(p.Root.AbsoluteSize.Y/scale+.5)
+        BoxRenderer.draw(obj,0,0,w,h,GetCfg("BoxThickness"),GetCfg("BoxColor"))
+    end
 end
 
 local XoneScriptKChams = (function()
@@ -560,7 +640,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     return float4(saturate(scene), 1.0);
 }]]
 
-local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.7" }
+local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.8" }
 Chams.__index = Chams
 local function theme(pattern,a,b,c) return { Pattern=pattern, A=a, B=b, C=c } end
 Chams.Themes = {
@@ -575,9 +655,8 @@ Chams.Themes = {
     Vapor=theme("Vapor",rgb(255,110,200),rgb(80,230,255),white),
 }
 Chams.ThemeNames = {"Flow","Galaxy","Plasma","Aurora","Lava","Matrix","Grid","Vapor","Mono"}
--- VisibleCheck is a single Hidden Only switch. No material picker for other players.
-Chams.HiddenOnly=true
-local function hiddenOnly(o) return o.VisibleCheck==true end
+-- VisibleCheck uses the renderer's scene depth. No screen-space geometry or part probes.
+Chams.NativeVisibility=true
 local DEFAULTS = {Theme="Mono",VisibleCheck=false,Outline=true,ThroughWalls=true,TeamCheck=false,
     MaxDistance=math.huge,SelfChams=false,SelfMode="Shader",UseShader=true}
 local function resolve(value)
@@ -612,18 +691,13 @@ end
 function Chams.new(options)
     local o=table.clone(DEFAULTS)
     for k,v in pairs(options or {}) do o[k]=v end
-    local self=setmetatable({Options=o,_enabled=false,_highlights={},_edits={},_actors={},_targets={},_ignore={},_next=1,_rays=0,
+    local self=setmetatable({Options=o,_enabled=false,_highlights={},_edits={},_actors={},_targets={},
         _clock=0,_elapsed=0,_shaderReady=false,_mask={0,0,0,0},_uniforms={},_status="Off"},Chams)
     settings(self)
     return self
 end
 function Chams:IsShaderActive() return self._shaderReady end
-function Chams:GetStatus()
-    if self._enabled and self.Options.VisibleCheck and self.Options.Others~=false then
-        return self._wallError and "Check unavailable" or "Hidden Only"
-    end
-    return self._status
-end
+function Chams:GetStatus() return self._status end
 function Chams:_removeShader()
     local shader=self._shader
     self._shader=nil; self._rects=nil; self._shaderReady=false; self._uniforms={}
@@ -720,8 +794,7 @@ do
     end
 end
 
--- Hidden Only: conservative part coverage, never a screen-space mosaic.
--- Use the renderer's actual silhouette, not a texture made of Frame rows.
+-- Reusable native silhouette handles, also used for the monochrome fallback.
 local Native={}
 local body={Head=true,Torso=true,UpperTorso=true,LowerTorso=true,
     ["Left Arm"]=true,["Right Arm"]=true,["Left Leg"]=true,["Right Leg"]=true,
@@ -747,14 +820,9 @@ function Native.drop(self,player)
 end
 local function rebuild(s)
     local parts=s.parts
-    table.clear(parts);table.clear(s.hidden)
-    s.hasExtras=false;s.dirty=false;s.sampled=nil;s.lastCheck=nil
+    table.clear(parts);s.dirty=false
     for _,p in ipairs(s.char:GetChildren()) do
-        if eligible(p) and #parts<16 then
-            parts[#parts+1]=p
-        elseif p:IsA("Accessory") or p:IsA("Tool") or (p:IsA("BasePart") and p.Name~="HumanoidRootPart") then
-            s.hasExtras=true
-        end
+        if eligible(p) and #parts<16 then parts[#parts+1]=p end
     end
     s.root=s.char:FindFirstChild("HumanoidRootPart") or s.char:FindFirstChild("UpperTorso") or s.char:FindFirstChild("Torso") or parts[1]
     s.head=s.char:FindFirstChild("Head")
@@ -764,66 +832,13 @@ function Native.state(self,player,char)
     local s=self._actors[player]
     if s and s.char~=char then Native.drop(self,player);s=nil end
     if not s then
-        s={char=char,player=player,parts={},pool={},used=0,hidden={},dirty=true}
+        s={char=char,player=player,parts={},pool={},used=0,dirty=true}
         local function dirty()s.dirty=true end
         s.added=char.ChildAdded:Connect(dirty);s.removed=char.ChildRemoved:Connect(dirty)
         self._actors[player]=s
     end
     if s.dirty then rebuild(s) end
     return s
-end
-local function opaque(self,origin,point,margin)
-    -- The blocker has to be in front of the body, not just in front of its centre.
-    local d=point-origin
-    local length=d.Magnitude
-    if length<=margin+0.01 then return false end
-    local dist=length-margin-0.01
-    self._rays+=1
-    local hit=Workspace:Raycast(origin,d*(dist/length),self._query)
-    if not hit or hit.Distance>dist then return false end
-    local f=hit.Instance
-    if f:IsA("Terrain") then return true end
-    return f:IsA("BasePart") and (f.Transparency or 0)<0.05 and (f.LocalTransparencyModifier or 0)<0.05
-end
--- One centre ray is sufficient to reject an exposed part. Extra silhouette probes
--- are only spent on candidates behind opaque geometry; a mixed part is left clear.
-local function blocked(self,p,origin,right,up)
-    if not p.Parent or dim(p) then return false end
-    local size,cf,mid=p.Size,p.CFrame,p.Position
-    local hx,hy,hz=size.X*.5,size.Y*.5,size.Z*.5
-    local delta=mid-origin
-    local length=delta.Magnitude
-    if length<0.1 then return false end
-    local function extent(axis)
-        local v=cf:VectorToObjectSpace(axis)
-        return math.abs(v.X)*hx + math.abs(v.Y)*hy + math.abs(v.Z)*hz
-    end
-    local front=extent(delta/length)
-    if not opaque(self,origin,mid,front) then return false end
-    local u=right*extent(right)*0.96
-    local v=up*extent(up)*0.96
-    return opaque(self,origin,mid+u+v,front) and opaque(self,origin,mid-u+v,front)
-       and opaque(self,origin,mid-u-v,front) and opaque(self,origin,mid+u-v,front)
-end
-function Native.probe(self,s,cam)
-    local cf=cam.CFrame
-    local origin,right,up=cf.Position,cf.RightVector,cf.UpVector
-    local n=0
-    for i,p in ipairs(s.parts) do
-        local behind=blocked(self,p,origin,right,up)
-        s.hidden[i]=behind
-        if behind then n+=1 end
-    end
-    s.covered=n;s.sampled=true;s.lastCheck=self._clock
-    s.eye=origin;s.pos=s.root.Position
-end
-function Native.initQuery(self,ignore)
-    if not self._query then
-        self._query=RaycastParams.new()
-        self._query.FilterType=Enum.RaycastFilterType.Exclude
-        self._query.IgnoreWater=true
-    end
-    self._query.FilterDescendantsInstances=ignore
 end
 function Native.onScreen(s,cam)
     if not (s.root and s.root.Parent and cam) then return false end
@@ -884,11 +899,7 @@ function Native.render(self,s,depth,flat)
     local color=shaded and KEY_COLOR or flat
     local edge=self.Options.Outline and 0.3 or 1
     self._highlights[player]=nil
-    if s.wall and (not s.sampled or s.covered==0 or self._opacity<=0) then
-        Native.finish(s,0);return
-    end
-    local complete=not s.wall or (s.covered==#s.parts and not s.hasExtras)
-    if complete and (shaded or not mono or self._opacity<=0 or #s.parts==0) then
+    if shaded or not mono or self._opacity<=0 or #s.parts==0 then
         self._highlights[player]=draw(self,s,1,s.char,depth,color,alpha,self._c,edge)
         Native.finish(s,1);return
     end
@@ -896,7 +907,7 @@ function Native.render(self,s,depth,flat)
     -- outlines on neighbouring parts; those would look like a tile grid.
     local n=0
     for i,p in ipairs(s.parts) do
-        if p.Parent==s.char and not dim(p) and (not s.wall or s.hidden[i]) then
+        if p.Parent==s.char and not dim(p) then
             n+=1
             local tint=mono and not shaded and shade(self,s,p) or color
             draw(self,s,n,p,depth,tint,alpha,self._c,1)
@@ -972,7 +983,7 @@ local function pushRects(self,targets)
     local n=0
     for _,p in ipairs(targets) do
         p.hasRect=false
-        if n<12 and cam and (not p.wall or (p.sampled and p.covered>0)) then
+        if n<12 and cam then
             local l,t,r,b=Surface.bounds(p.char,cam)
             if l then
                 n+=1
@@ -1020,52 +1031,22 @@ function Chams.PreviewColor(o,clock,model,part)
     end
     return pulse(t.A,t.B or t.A,clock,limit(o.Speed or t.Speed,1,-10,10),limit(o.Brightness or t.Brightness,1,0,5))
 end
-local function ensureProbes(self,cam,list,ignore)
-    local count=#list
-    if count==0 then return end
-    local start=math.clamp(self._next or 1,1,count)
-    local budget=160 -- maximum physics queries shared by the entire refresh, not per avatar
-    local function cycle()
-        Native.initQuery(self,ignore)
-        for k=0,count-1 do
-            local i=1+(start+k-1)%count
-            local s=list[i]
-            if s.wall and (not s.lastCheck or self._clock-s.lastCheck>=0.079) then
-                if self._rays+5*#s.parts>budget then self._next=i;return end
-                Native.probe(self,s,cam)
-            end
-        end
-        self._next=1
-    end
-    local ok,err=pcall(cycle)
-    if not ok then
-        if not self._wallError then warn("[XoneScriptK] Hidden Only unavailable: "..tostring(err)) end
-        self._wallError=true;self._retry=self._clock+1
-        for _,s in ipairs(list) do if s.wall then s.sampled=nil;s.lastCheck=nil end end
-    else self._wallError=false end
-end
 function Chams:Refresh()
     if not self._enabled then return self end
     local o=self.Options
     local cam=Workspace.CurrentCamera
     local flat=pulse(self._a,self._b,self._clock,self._speed,self._brightness)
-    local depth=o.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
-    local targets,ignore=self._targets,self._ignore
-    table.clear(targets);table.clear(ignore)
-    self._rays=0
-    local needQuery=false
-    local wall=hiddenOnly(o)
+    local normalDepth=o.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    local otherDepth=o.VisibleCheck and Enum.HighlightDepthMode.Occluded or normalDepth
+    local targets=self._targets
+    table.clear(targets)
     local selfMaterial=o.SelfChams and materials[o.SelfMode] or nil
     if not selfMaterial then clearMat(self,lp) end
     if self._theme.Pattern=="Mono" then Native.palette(self) end
     local roster=Players:GetPlayers()
-    -- Keep a stationary result long enough for one full scheduling round. Moving
-    -- actors/cameras always invalidate a stale result instead of leaving a ghost.
-    local ttl=math.clamp(0.10+math.ceil(#roster/2)*0.055,0.22,0.85)
     for _,player in ipairs(roster) do
         local char=player.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
-        if char and wall then ignore[#ignore+1]=char end
         if not (char and char.Parent and (not hum or hum.Health>0) and self:_shouldShow(player,char)) then
             self:_remove(player)
         elseif player==lp and selfMaterial then
@@ -1073,32 +1054,19 @@ function Chams:Refresh()
             updateSelf(self,char,selfMaterial)
         else
             local s=Native.state(self,player,char)
-            local hidden=player~=lp and wall
-            if s.wall~=hidden or s.camera~=cam then
-                s.wall=hidden;s.sampled=nil;s.lastCheck=nil;s.camera=cam
-            end
-            if (hidden and (self._opacity<=0 or #s.parts==0)) or (player~=lp and not Native.onScreen(s,cam)) then
-                Native.finish(s,0);s.sampled=nil;s.lastCheck=nil;self._highlights[player]=nil
+            if player~=lp and not Native.onScreen(s,cam) then
+                Native.finish(s,0);self._highlights[player]=nil
             else
-                if hidden then
-                    if s.sampled then
-                        local age=self._clock-s.lastCheck
-                        local motion=(s.root.Position-s.pos).Magnitude+(cam.CFrame.Position-s.eye).Magnitude
-                        if age>ttl or motion>2.5 or (age>.16 and motion>.55) then s.sampled=nil;s.lastCheck=nil end
-                    end
-                    if not s.lastCheck or self._clock-s.lastCheck>=0.079 then needQuery=true end
-                end
                 targets[#targets+1]=s
             end
         end
     end
-    if needQuery and self._clock>=(self._retry or 0) then ensureProbes(self,cam,targets,ignore) end
     if self._shaderReady and self._theme.Pattern=="Mono" then
         local ok,err=pcall(pushRects,self,targets)
         if not ok then self:_fallback(err) end
     end
     for _,s in ipairs(targets) do
-        Native.render(self,s,s.wall and Enum.HighlightDepthMode.AlwaysOnTop or depth,flat)
+        Native.render(self,s,s.player==lp and normalDepth or otherDepth,flat)
     end
     return self
 end
@@ -1110,7 +1078,7 @@ function Chams:Enable()
     self._folder=folder
     self._heartbeat=RunService.Heartbeat:Connect(function(dt)
         self._clock+=dt; self._elapsed+=dt
-        local step=hiddenOnly(self.Options) and 1/20 or 1/30
+        local step=1/30
         if self._elapsed>=step then self._elapsed=self._elapsed%step; self:Refresh() end
     end)
     self._removing=Players.PlayerRemoving:Connect(function(player) self:_remove(player) end)
@@ -1124,8 +1092,7 @@ function Chams:Disable()
     self._heartbeat=nil; self._removing=nil
     for player in pairs(self._actors) do Native.drop(self,player) end
     table.clear(self._highlights);clearMat(self,lp)
-    self._query=nil;self._retry=nil;self._wallError=nil;self._next=1
-    table.clear(self._targets);table.clear(self._ignore)
+    table.clear(self._targets)
     self:_removeShader()
     self._folder:Destroy(); self._folder=nil; self._status="Off"
     return self
@@ -1139,7 +1106,7 @@ function Chams:Configure(options)
     for k,v in pairs(options) do o[k]=v end
     resolve(o.Theme)
     local restart=self._enabled and needsShader(self.Options)~=needsShader(o)
-    self.Options=o;self._wallError=nil;self._retry=nil;settings(self)
+    self.Options=o;settings(self)
     if self._enabled then
         if restart then self:_removeShader(); self:_createShader() end
         if self._folder.Parent~=(o.Parent or Workspace) then self._folder.Parent=o.Parent or Workspace end
@@ -1161,7 +1128,7 @@ XoneScriptKESP.Chams = XoneScriptKChams
 local ShaderBridge = {}
 do
     local instance,window,library,mask
-    local lastOptions,lastUseOthers,lastVersion,lastType,lastWall
+    local lastOptions,lastUseOthers,lastVersion,lastType,lastVisible
     local function differs(opts,old)
         for k,v in pairs(opts) do if old[k]~=v then return true end end
         for k in pairs(old) do if opts[k]==nil then return true end end
@@ -1192,22 +1159,13 @@ do
         local c=ESPConfig.Chams
         local o=c and c.Shader
         local useOthers=ESPConfig.Players~=false
-        local useWall=o and o.VisibleCheck
-        if not (ScreenGui and ESPConfig.Enabled and c and c.Enabled and o and (c.Type=="Shader" or useWall) and (useOthers or o.SelfChams)) then
+        if not (ScreenGui and ESPConfig.Enabled and c and c.Enabled and o and c.Type=="Shader" and (useOthers or o.SelfChams)) then
             if instance then ShaderBridge.stop() end
             return
         end
-        if not instance or o~=lastOptions or useOthers~=lastUseOthers or lastVersion~=_configVersion or lastType~=c.Type or lastWall~=o.VisibleCheck then
+        if not instance or o~=lastOptions or useOthers~=lastUseOthers or lastVersion~=_configVersion or lastType~=c.Type or lastVisible~=o.VisibleCheck then
             local opts=table.clone(o);opts.Others=useOthers
-            lastType,lastWall=c.Type,o.VisibleCheck
-            if c.Type~="Shader" then
-                opts.UseShader=false;opts.SelfChams=false
-                local legacy=c[c.Type]
-                local color=legacy and (legacy.FillColor or legacy.Color) or Color3.fromRGB(255,255,255)
-                opts.Theme={Pattern="Flow",A=color,B=color,C=color}
-                opts.Opacity=1-((legacy and (legacy.FillTransparency or legacy.Transparency)) or 0.25)
-                if opts.Opacity<=0 then opts.Opacity=0.75 end
-            end
+            lastType,lastVisible=c.Type,o.VisibleCheck
             if instance then
                 -- Fill, text and bone sliders also call InvalidateCache. Don't re-run
                 -- an expensive Chams refresh unless the Chams settings changed.
@@ -1237,7 +1195,7 @@ do
     function XoneScriptKESP:GetChamsStatus()
         local c=ESPConfig.Chams
         if not ScreenGui or not ESPConfig.Enabled or not c.Enabled then return "Off" end
-        if c.Type~="Shader" and not c.Shader.VisibleCheck then return c.Type end
+        if c.Type~="Shader" then return c.Type end
         return instance and instance:GetStatus() or "Off"
     end
     function XoneScriptKESP:SetChamsTheme(value)
@@ -1620,6 +1578,8 @@ do
 		if not preview then return end
 		PreviewChams.restore(preview)
 		restore(preview.NameFX); restore(preview.DistFX)
+		if preview.BoxObject and preview.BoxObject.Layer.Parent then preview.BoxObject.Layer:Destroy() end
+		if preview.PreviewGlow and preview.PreviewGlow.Parent then preview.PreviewGlow.ZIndex=preview.GlowZ end
 		Bones.destroy(preview)
 		if preview.Clip then preview.Clip:Destroy() end
 		if preview.Root.Parent and preview.BoxFillGradient and preview.BoxFillGradient.Parent then
@@ -1647,6 +1607,7 @@ do
 		if not scale or scale<=0 then scale=1 end
 		local size=p.Root.AbsoluteSize
 		if p.BoxFillGradient then FillFX.render(p,now,size.X/scale,size.Y/scale,force) end
+		BoxRenderer.preview(p,scale,force)
 		if GetCfg("Skeleton.Enabled") then
 			local model=v:FindFirstChildOfClass("Model")
 			Bones.render(p,model,v.CurrentCamera,v,scale)
@@ -1667,6 +1628,7 @@ do
 			Container=root, OldPanel=area:FindFirstChild("ChamsFrame"), PreviewFill=true, OriginalColor=root.BackgroundColor3,
 			BoxFill=root, BoxFillGradient=root:FindFirstChildOfClass("UIGradient"),
 			NameFX=previewState(name,ns), DistFX=previewState(dist,ds)}
+		BoxRenderer.bind(preview)
 		BeginConfigCacheFrame()
 		TextFX.previewStep(os.clock(),true)
 		return true
@@ -1692,10 +1654,15 @@ do
     function Legacy.render(obj,model,owner,dead,now)
         local kind=GetCfg("Chams.Type")
         local c=ESPConfig.Chams
+        local visible=owner and owner~=LocalPlayer and c.Enabled and c.Shader.VisibleCheck
         if not GetCfg("Chams.Enabled") or dead or kind=="Shader" or
-            (owner and owner~=LocalPlayer and c.Enabled and c.Shader.VisibleCheck) then
+            (visible and not XoneScriptKChams.AllowsOther(c.Shader,owner,model)) then
             if obj.LegacyKind then Legacy.clear(obj) end
             return
+        end
+        local normalCheck=visible==true
+        if obj.LastVisibleCheck~=normalCheck then
+            obj.LastVisibleCheck=normalCheck;obj.LegacyVersion=nil
         end
         if kind~=obj.LegacyKind or model~=obj.ChamModel then
             Legacy.clear(obj);obj.LegacyKind=kind;obj.ChamModel=model
@@ -1713,23 +1680,15 @@ do
             local path="Chams."..kind.."."
             h.FillColor=GetCfg(path.."FillColor");h.FillTransparency=GetCfg(path.."FillTransparency")
             h.OutlineColor=GetCfg(path.."OutlineColor");h.OutlineTransparency=GetCfg(path.."OutlineTransparency")
-            h.DepthMode=GetCfg(path.."VisibleCheck") and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+            h.DepthMode=(visible or GetCfg(path.."VisibleCheck")) and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
             h.Enabled=true;obj.LegacyVersion=_configVersion;obj.ChamConfig=_currentConfigOverride
         elseif kind=="Adornment" then
             if obj.ChamRefresh and now<obj.ChamRefresh and obj.LegacyVersion==_configVersion and obj.ChamConfig==_currentConfigOverride then return end
             obj.ChamRefresh=now+.12;obj.LegacyVersion=_configVersion;obj.ChamConfig=_currentConfigOverride
-            local test=GetCfg("Chams.Adornment.VisibleCheck")
-            if test and Camera and now-obj.LastVisCheck>=(GetCfg("VisibilityCheckRate") or .3) then
-                obj.LastVisCheck=now
-                local root=model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")) or model
-                if root and root:IsA("BasePart") then
-                    local omit={model,UIContainer,LocalPlayer.Character}
-                    obj.CachedModelVisible=#Camera:GetPartsObscuringTarget({root.Position},omit)==0
-                end
-            end
-            local color=test and obj.CachedModelVisible and GetCfg("Chams.Adornment.VisibleColor") or GetCfg("Chams.Adornment.Color")
+            local test=visible or GetCfg("Chams.Adornment.VisibleCheck")
+            local color=GetCfg("Chams.Adornment.Color")
             local trans=GetCfg("Chams.Adornment.Transparency")
-            local top=GetCfg("Chams.Adornment.AlwaysOnTop")
+            local top=not test and GetCfg("Chams.Adornment.AlwaysOnTop")
             local n=0
             for _,part in ipairs(model:IsA("Model") and model:GetChildren() or {model}) do
                 if part:IsA("BasePart") and part.Name~="HumanoidRootPart" then
@@ -1755,7 +1714,6 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 	local espObj = {
 		Visible = false, Lines = {}, Outlines = {},
 		CornerLines = {}, CornerOutlines = {}, FlagLabels = {},
-		LastVisCheck = 0, CachedModelVisible = true,
 	}
 
 	local container = Instance.new("Frame")
@@ -1779,19 +1737,11 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 	glow.Image="rbxassetid://18245826428"; glow.ImageColor3=Color3.fromRGB(255,255,255)
 	glow.ImageTransparency=0.8; glow.ScaleType=Enum.ScaleType.Slice
 	glow.SliceCenter=Rect.new(Vector2.new(21,21),Vector2.new(80,80))
-	glow.Visible=false; glow.ZIndex=1; glow.Parent=container
+	glow.Visible=false; glow.ZIndex=0; glow.Parent=container
 	local glowGradient = Instance.new("UIGradient"); glowGradient.Rotation=90; glowGradient.Parent=glow
 	espObj.Glow=glow; espObj.GlowGradient=glowGradient
 
-	for i=1,4 do
-		local l,o = CreateLine(container)
-		espObj.Lines[i]=l; espObj.Outlines[i]=o
-	end
-	for i=1,8 do
-		local l,o = CreateLine(container)
-		l.Visible=false; o.Visible=false
-		espObj.CornerLines[i]=l; espObj.CornerOutlines[i]=o
-	end
+	BoxRenderer.init(espObj,container)
 
 	local function SetupLabel(label)
 		label.BackgroundTransparency = 1
@@ -1801,7 +1751,7 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 		label.TextSize    = ESPConfig.TextSize
 		label.TextColor3  = ESPConfig.TextColor
 		label.TextStrokeTransparency = 1
-		label.ZIndex      = 2
+		label.ZIndex      = 3
 		label.Parent      = container
 		local stroke = Instance.new("UIStroke")
 		stroke.Thickness    = 1
@@ -2106,9 +2056,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 	end
 
 	if isCheap then
-		Bones.hide(espObj); FillFX.hide(espObj)
-		for i=1,8 do espObj.CornerLines[i].Visible=false; espObj.CornerOutlines[i].Visible=false end
-		for i=1,4 do espObj.Lines[i].Visible=false; espObj.Outlines[i].Visible=false end
+		Bones.hide(espObj); FillFX.hide(espObj); BoxRenderer.hide(espObj); espObj.Glow.Visible=false
 		espObj.HealthBarOutline.Visible=false; espObj.HealthText.Visible=false; espObj.WeaponText.Visible=false
 		for _, l in ipairs(espObj.FlagLabels) do l.Visible=false end
 		local distUnit=GetCfg("Distance.Unit")
@@ -2119,55 +2067,16 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		return
 	end
 
-	-- Normal lines
-	espObj.Lines[1].Position=UDim2.new(0,x,0,y);          espObj.Lines[1].Size=UDim2.new(0,sx,0,t)
-	espObj.Lines[2].Position=UDim2.new(0,x,0,y+sy);       espObj.Lines[2].Size=UDim2.new(0,sx+t,0,t)
-	espObj.Lines[3].Position=UDim2.new(0,x,0,y);          espObj.Lines[3].Size=UDim2.new(0,t,0,sy)
-	espObj.Lines[4].Position=UDim2.new(0,x+sx,0,y);       espObj.Lines[4].Size=UDim2.new(0,t,0,sy+t)
-
-	local boxesEnabled   = GetCfg("Boxes")
-	local boxType        = GetCfg("BoxType") or "Normal"
-	local useCornerBoxes = boxType == "Corner"
-	local outlineStyle   = GetCfg("Outlines.Style")
-	if GetCfg("Outlines.Enabled") == false then outlineStyle="None" end
-	local outlineColor      = GetCfg("Outlines.Color")
-	local outlineThickness  = GetCfg("Outlines.Thickness")
-	local hasOutline        = outlineStyle ~= "None"
-
+	local boxesEnabled=GetCfg("Boxes")
+	BoxRenderer.draw(espObj,x,y,sx,sy,t,boxColor)
 	local _glowMinDim = math.min(sx,sy)
 	if ESPConfig.Glow and boxesEnabled and _glowMinDim >= 20 then
-		local glowPad=23; local pulse=math.sin(_now*3)*0.2
+		local glowPad=23; local pulse=math.sin(_now*3)*0.08
 		espObj.Glow.Position=UDim2.new(0,x-glowPad,0,y-glowPad)
 		espObj.Glow.Size=UDim2.new(0,sx+glowPad*2,0,sy+glowPad*2)
 		espObj.Glow.ImageColor3=ESPConfig.GlowColor; espObj.Glow.Visible=true
 		espObj.Glow.ImageTransparency=math.clamp((ESPConfig.GlowTransparency or 0.5)+pulse,0,0.95)
 	else espObj.Glow.Visible=false end
-
-	if useCornerBoxes then
-		local cw=math.max(math.floor(sx*0.25),t*3); local ch=math.max(math.floor(sy*0.25),t*3)
-		local cd={{x,y,cw,t},{x,y,t,ch},{x+sx-cw+t,y,cw,t},{x+sx,y,t,ch},{x,y+sy,cw,t},{x,y+sy-ch+t,t,ch},{x+sx-cw+t,y+sy,cw,t},{x+sx,y+sy-ch+t,t,ch}}
-		for i=1,8 do
-			espObj.CornerLines[i].Position=UDim2.new(0,cd[i][1],0,cd[i][2])
-			espObj.CornerLines[i].Size=UDim2.new(0,cd[i][3],0,cd[i][4])
-		end
-	end
-
-	for i=1,4 do
-		espObj.Lines[i].Visible=boxesEnabled and not useCornerBoxes
-		espObj.Outlines[i].Visible=boxesEnabled and hasOutline and not useCornerBoxes
-		espObj.Outlines[i].Position=UDim2.new(0,-outlineThickness,0,-outlineThickness)
-		espObj.Outlines[i].Size=UDim2.new(1,outlineThickness*2,1,outlineThickness*2)
-		espObj.Outlines[i].BackgroundTransparency=0
-		espObj.Lines[i].BackgroundColor3=boxColor; espObj.Outlines[i].BackgroundColor3=outlineColor
-	end
-	for i=1,8 do
-		espObj.CornerLines[i].Visible=boxesEnabled and useCornerBoxes
-		espObj.CornerOutlines[i].Visible=boxesEnabled and hasOutline and useCornerBoxes
-		espObj.CornerOutlines[i].Position=UDim2.new(0,-outlineThickness,0,-outlineThickness)
-		espObj.CornerOutlines[i].Size=UDim2.new(1,outlineThickness*2,1,outlineThickness*2)
-		espObj.CornerOutlines[i].BackgroundTransparency=0
-		espObj.CornerLines[i].BackgroundColor3=boxColor; espObj.CornerOutlines[i].BackgroundColor3=outlineColor
-	end
 
 	-- Animated fill, independent of the outline style.
 	if boxesEnabled and GetCfg("BoxFill.Enabled") then
