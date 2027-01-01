@@ -5514,17 +5514,18 @@ function Library:Window(Opts)
     end
     Window._RefreshPageButtons=paintNav
     Library:OnAccent(function() if Gui.Parent then paintNav(false) end end)
-    -- One opaque-to-clear curtain for the current page, not a second full-size
-    -- offscreen texture per tab. Hidden pages stop accepting input immediately.
+    -- The new content is visible immediately. The existing fade layer adds
+    -- only a light tint; it never intercepts clicks or masks the entire page.
     local curtain=ui('Frame',Content,{Name='TabFade',BackgroundColor3=Outer.BackgroundColor3,
         BackgroundTransparency=1,Visible=false,Active=false,Interactable=false,ZIndex=3})
     local function enterTab(tab)
         if not tab or not Window.Visible or Library._ReduceAnimations then return end
+        local rate=math.max(.05,Library.AnimationSpeed or 1)
         tab.Page.Position=tab._PageHome+box(0,8)
-        curtain.Size=tab.Page.Size; curtain.Position=tab._PageHome
-        curtain.BackgroundTransparency=0; curtain.Visible=true
-        Library:_Motion(tab.Page,0.22,{Position=tab._PageHome})
-        Library:_Motion(curtain,0.22,{BackgroundTransparency=1},function() curtain.Visible=false end)
+        curtain.Size=tab.Page.Size;curtain.Position=tab._PageHome
+        curtain.BackgroundTransparency=0.82;curtain.Visible=true
+        Library:_Motion(tab.Page,math.min(0.16,0.24*rate),{Position=tab._PageHome})
+        Library:_Motion(curtain,math.min(0.11,0.16*rate),{BackgroundTransparency=1},function() curtain.Visible=false end)
     end
     local function reveal(bar,list,vertical,w,h,itemW,itemH,selected)
         local extent=math.max(0,#list*((vertical and itemH or itemW)+4)-4)
@@ -5586,12 +5587,21 @@ function Library:Window(Opts)
         end
         local pageW,pageH=W-x-inset,ch-y
         Window.Compact=pageW<470
-        Window._Layout={W=W,H=H,Scale=scale,PageW=pageW,PageH=pageH,Top=y,Left=x,Side=side,Stacked=Window.Compact,VerticalTabs=vertical}
+        Window._Layout={W=W,H=H,Scale=scale,PageW=pageW,PageH=pageH,Top=y,Left=x,Side=side,Stacked=Window.Compact,VerticalTabs=vertical,HasSub=show}
+        local home=box(x,y);local size=box(pageW,pageH)
         for _,t in ipairs(Window._Tabs) do
-            t.Button.Visible=t.PageRef==Window._ActivePage
-            Library:_StopMotion(t.Page,false)
-            t._PageHome=box(x,y); t.Page.Position=t._PageHome; t.Page.Size=box(pageW,pageH)
-            t:_Reflow(Window.Compact)
+            local inPage=t.PageRef==Window._ActivePage
+            if t.Button.Visible~=inPage then t.Button.Visible=inPage end
+            local wasSliding=running[t.Page]~=nil
+            if wasSliding then Library:_StopMotion(t.Page,false) end
+            if wasSliding or not t._PageHome or t._PageHome.X.Offset~=x or t._PageHome.Y.Offset~=y then
+                t._PageHome=home;t.Page.Position=home
+            end
+            if t._width~=pageW or t._height~=pageH then
+                t._width,t._height=pageW,pageH
+                t.Page.Size=size
+            end
+            if t._stacked~=Window.Compact or t._ColumnsDirty then t:_Reflow(Window.Compact) end
         end
         empty.Visible=#tabs==0; empty.Position=box(x,y); empty.Size=box(pageW,pageH)
         paintNav(animated==true)
@@ -5604,24 +5614,105 @@ function Library:Window(Opts)
         self:_DismissPopup()
         for _,win in ipairs(self._Windows or {}) do self:_ApplyTabLayout(win) end
     end
-    local function selectTab(page,tab)
-        if Window.ActiveTab==tab and Window._ActivePage==page and tab and tab.Active then return end
-        local previous=Window.ActiveTab
-        Library:_DismissPopup(); Window:ClearSearch()
-        if Library._CancelControlDrag then Library._CancelControlDrag() end
-        Window._ActivePage=page; Window.ActiveTab=tab
-        if Window.Minimized and Window.Mini then Window.Mini:Refresh() end
-        if page and tab then page.LastTab=tab end
-        for _,t in ipairs(Window._Tabs) do
-            local on=t==tab
-            t.Active=on; t.Page.Visible=on; t.Hover=false
-            if not on then t.Left.ScrollingEnabled=true; t.Right.ScrollingEnabled=true end
+    -- Selection changes are not viewport changes. Keep each tab's content
+    -- tree, scroll position and column assignment intact until geometry changes.
+    local function scrollTo(bar,item,vertical)
+        if not item or not bar.Visible then return end
+        local pos,size=item.Button.Position,item.Button.Size
+        local a=vertical and pos.Y.Offset or pos.X.Offset
+        local b=a+(vertical and size.Y.Offset or size.X.Offset)
+        local length=vertical and bar.Size.Y.Offset or bar.Size.X.Offset
+        local current=vertical and bar.CanvasPosition.Y or bar.CanvasPosition.X
+        local nextPos=current
+        if a<current then nextPos=a elseif b>current+length then nextPos=b-length end
+        if current~=nextPos then
+            bar.CanvasPosition=vertical and Vector2.new(0,nextPos) or Vector2.new(nextPos,0)
         end
-        layout(previous~=nil)
+    end
+    local function selectTab(page,tab)
+        local prev,oldPage=Window.ActiveTab,Window._ActivePage
+        if tab==prev and page==oldPage and (not tab or tab.Active) then return end
+        Library:_DismissPopup()
+        if SearchInput.Text~='' or SearchResults.Visible then Window:ClearSearch() end
+        if Library._CancelControlDrag then Library._CancelControlDrag() end
+        Window._SearchRevealToken=(Window._SearchRevealToken or 0)+1
+        if prev then
+            prev.Active=false;prev.Hover=false
+            prev.Page.Visible=false
+            if running[prev.Page] then
+                Library:_StopMotion(prev.Page,false)
+                prev.Page.Position=prev._PageHome
+            end
+            if not prev.Left.ScrollingEnabled then prev.Left.ScrollingEnabled=true end
+            if not prev.Right.ScrollingEnabled then prev.Right.ScrollingEnabled=true end
+        end
+        Window._ActivePage=page;Window.ActiveTab=tab
+        if tab then
+            if page then page.LastTab=tab end
+            tab.Active=true;tab.Hover=false
+        end
+        if Window.Minimized and Window.Mini then Window.Mini:Refresh() end
+
+        -- Resolve preview visibility first. If it needs a different amount of
+        -- space, the following pass sizes the host and lays out the tabs once.
+        Window._SwitchingTab=true
         for _,obj in ipairs(Window._Satellites or {}) do
             if not obj.Destroyed and obj._RefreshBinding then obj:_RefreshBinding() end
         end
-        if previous and tab then enterTab(tab) end
+        Window._SwitchingTab=nil
+        local family=page and page.Tabs or Window._Tabs
+        local spec=Window._Layout
+        local fullPass=not spec or spec.W~=W or spec.H~=H or spec.Scale~=scale or
+            spec.HasSub~=(#family>1) or (tab and not tab._PageHome)
+        local animate=prev~=nil and Window.Visible
+        if fullPass then
+            layout(animate)
+        else
+            if oldPage~=page then
+                if oldPage then
+                    for _,t in ipairs(oldPage.Tabs) do
+                        t.Button.Visible=false
+                        if t.Hover then t.Hover=false;paint(t,false,false) end
+                    end
+                end
+                for _,t in ipairs(family) do t.Button.Visible=true end
+                if #family>1 then
+                    local bar=Window.TabBar
+                    local row=touch and 38 or 34
+                    if spec.VerticalTabs then
+                        reveal(bar,family,true,104,bar.Size.Y.Offset,100,row,tab)
+                    else
+                        local width=bar.Size.X.Offset
+                        local tw=math.clamp(math.floor((width+4)/#family)-4,78,92)
+                        reveal(bar,family,false,width,row,tw,row,tab)
+                    end
+                end
+                empty.Visible=#family==0
+                scrollTo(Window.PageBar,page,spec.Side>0)
+                placeSelection(animate)
+                if oldPage then paint(oldPage,false,animate) end
+                if page then paint(page,true,animate) end
+            else
+                scrollTo(Window.TabBar,tab,spec.VerticalTabs)
+            end
+            alignTab(animate)
+            if prev then paint(prev,false,animate) end
+            if tab then paint(tab,true,animate) end
+        end
+        if Window._PlaceAfterSwitch then
+            Window._PlaceAfterSwitch=nil
+            local preview=Window._PreviewDock
+            if preview and not preview.Destroyed then preview:_Place() end
+        end
+        if tab then
+            if tab._ColumnsDirty then tab:_Reflow(Window.Compact) end
+            tab.Page.Visible=true
+        end
+        if animate and tab and not Library._ReduceAnimations then
+            enterTab(tab)
+        elseif curtain.Visible then
+            Library:_StopMotion(curtain,false);curtain.Visible=false
+        end
     end
     	local PageApi = {};
 	PageApi.__index = PageApi;
@@ -5694,7 +5785,14 @@ function Library:Window(Opts)
             return col
         end
         t.Left,t.Right=column('Left'),column('Right')
+        local function onRemoved(frame)
+            if t._flowing or not frame:IsA('Frame') then return end
+            if frame.Parent~=t.Left and frame.Parent~=t.Right then t._ColumnsDirty=true end
+        end
+        t.Left.ChildRemoved:Connect(onRemoved)
+        t.Right.ChildRemoved:Connect(onRemoved)
         function t:_Reflow(single)
+            self._flowing=true
             local l,r=false,false
             for index,sec in ipairs(self._Sections) do
                 local frame=sec.Frame
@@ -5703,13 +5801,15 @@ function Library:Window(Opts)
                     if right then r=true else l=true end
                     local dest=right and not single and self.Right or self.Left
                     if frame.Parent~=dest then frame.Parent=dest end
-                    frame.LayoutOrder=right and index+100000 or index
+                    local order=right and index+100000 or index
+                    if frame.LayoutOrder~=order then frame.LayoutOrder=order end
                 end
             end
             self.Left.Visible=single or l or not r; self.Right.Visible=not single and r
             local split=self.Right.Visible and self.Left.Visible
             self.Left.Size=split and rect(0.5,-2,1,0) or full
             self.Right.Size=self.Left.Size; self.Right.Position=split and rect(0.5,2,0,0) or box(0,0)
+            self._flowing=false;self._ColumnsDirty=false;self._stacked=single
         end
         function t:SetActive(on)
             if on then selectTab(self.PageRef,self) elseif self.Active then selectTab(self.PageRef,nil) end
@@ -5799,7 +5899,7 @@ function Library:Window(Opts)
     local manual={}
     local function refit()
         if not Gui.Parent then return end
-        Library:_StopMotion(AnimScale,false)
+        if not Window._SwitchingTab then Library:_StopMotion(AnimScale,false) end
         local vp=Library:_View(Gui)
         local portrait=vp.Y>vp.X
         local wLimit,hLimit=math.max(1,vp.X-20),math.max(1,vp.Y-22)
@@ -5833,6 +5933,12 @@ function Library:Window(Opts)
         W=math.max(minW,math.floor(math.min(desiredW,wLimit/scale)+0.001))
         H=math.max(minH,math.floor(math.min(desiredH,hLimit/scale)+0.001))
         head=touch and (portrait and 48 or 44) or 50
+        if Window._SwitchingTab then
+            Window._PlaceAfterSwitch=true
+            local old=Window._Layout
+            if old and old.W==W and old.H==H and old.Scale==scale then return end
+            Library:_StopMotion(AnimScale,false)
+        end
         Window._Fitting=true
         Outer.Size=box(W,H); AnimScale.Scale=scale
         local size=Vector2.new(W*scale,H*scale)
@@ -5846,9 +5952,9 @@ function Library:Window(Opts)
         SearchRoot.Position=rect(1,-right-searchW,0.5,touch and -17 or -15)
         SearchRoot.Size=box(searchW,touch and 34 or 30)
         drag.Size=rect(1,-right-searchW-3,1,0)
-        layout()
+        if not Window._SwitchingTab then layout() end
         Window._Fitting=false
-        if attached and not attached.Destroyed then attached:_Place() end
+        if not Window._SwitchingTab and attached and not attached.Destroyed then attached:_Place() end
         if Window.Minimized and Window.Mini then Window.Mini:Refresh() end
     end
     Window._RefitScale=refit
@@ -8335,8 +8441,11 @@ local function desktopPreview(Opts,Gui,Outer,TitleLbl,Core,Width,Height)
         if visible() then savedPosition=nil;manual=nil;self._Floating=false end
     end
     local function placeAgain()
-        if host and not host.Destroyed and host.Gui.Parent and not Library.Unloaded then host._RefitScale() end
-        obj:_Place()
+        if host and not host.Destroyed and host.Gui.Parent and not Library.Unloaded then
+            host._RefitScale() -- already places the attached preview, or queues it for this switch
+        else
+            obj:_Place()
+        end
     end
     local function restoreMain()
         if savedPosition and host and not host.Destroyed and host.Outer.Parent then
