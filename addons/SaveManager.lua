@@ -187,6 +187,9 @@ function SaveManager:SetLibrary(Library)
     self.Library = Library
     Library.Addons = Library.Addons or {}
     Library.Addons.SaveManager = self
+    if Library.ConfigFolder and self.Folder ~= Library.ConfigFolder then
+        self:SetFolder(Library.ConfigFolder)
+    end
     Library.ConfigSkipFlags = Library.ConfigSkipFlags or {}
     Library.ConfigSkipFlags.__XoneScriptK = true
     for _, Index in ipairs({ "ConfigName", "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_JSON" }) do
@@ -235,7 +238,7 @@ end
 function SaveManager:BuildFolderTree(SkipWhenCreated)
     local Paths = self:GetPaths()
     if #Paths == 0 or type(makefolder) ~= "function" then return false end
-    if SkipWhenCreated and SafeIsFolder(Paths[1]) then return true end
+    if SkipWhenCreated and SafeIsFolder(Paths[#Paths]) then return true end
     for _, Path in ipairs(Paths) do
         if not SafeIsFolder(Path) then
             local Ok = pcall(makefolder, Path)
