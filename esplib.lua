@@ -23,7 +23,7 @@ local LocalPlayer      = Players.LocalPlayer
 local Camera           = Workspace.CurrentCamera
 local UIContainer      = gethui and gethui() or CoreGui
 local LPHNoVirtualize  = LPH_NO_VIRTUALIZE
-local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.8" }
+local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.9" }
 local ChamsContainer, ScreenGui
 local PlayerRemovingConnection, InputBeganConnection, directoryAdded, directoryRemoved, ownedLoop
 print("[XoneScriptK] ESP v" .. XoneScriptKESP.Version)
@@ -44,6 +44,7 @@ local function EnsureRootInstances()
 		ScreenGui = Instance.new("ScreenGui")
 		ScreenGui.Name = "XoneScriptKESP"
 		ScreenGui.ResetOnSpawn = false
+		ScreenGui.Enabled = false
 		ScreenGui.IgnoreGuiInset = true
 		ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 		getgenv().XoneScriptKESP_UI = ScreenGui
@@ -59,19 +60,20 @@ local ESPConfig = {
 	Enabled = false,
 	Keybind = { Enabled = false, Key = Enum.KeyCode.B },
 	Players = true, LocalPlayer = false,
-	LimitFPS = 42,
+	LimitFPS = 0, -- native display cadence, not an FPS unlocker
+	BuildPerFrame = 3, -- stagger cold UI creation without dropping existing targets
 	DynamicBoxes = false, DynamicBoxesCheap = false, DynamicBoxesIncludeAll = false,
 
 	Boxes = false, BoxType = "Normal",
 	BoxColor = Color3.fromRGB(255,255,255), BoxThickness = 1,
 	Glow = false, GlowColor = Color3.fromRGB(255,255,255), GlowTransparency = 0.72, GlowGradient = false,
-	Outlines = { Style = "Full", Color = Color3.fromRGB(0,0,0), Thickness = 1 },
+	Outlines = { Style = "None", Color = Color3.fromRGB(0,0,0), Thickness = 1 },
 
 	BoxFill = {
 		Opacity = 1, -- multiplier for the existing gradient / solid opacity
 		Enabled = false, Color = Color3.fromRGB(255,255,255), Transparency = 0.9,
 		Gradient = {
-			Enabled = true,
+			Enabled = false,
 			Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(128,128,128), Color3 = Color3.fromRGB(0,0,0),
 			Rotation = 90, Animated = false, Speed = 125, Direction = "Right",
 			-- Mode: None / Flow / Rotate / Both. nil keeps the legacy Animated + Speed controls.
@@ -96,14 +98,14 @@ local ESPConfig = {
 	-- TextOutlineColor defaults to Outlines.Color (black). None / Outline / Blur; Full remains valid.
 	-- First stops: TextColor and Distance.Color. Modes: None / Flow / Rotate / Both.
 	TextGradientSpeed = 1,
-	NameGradient = { Enabled = true, Mode = "Both", Color2 = Color3.fromRGB(128,128,128) },
+	NameGradient = { Enabled = false, Mode = "Both", Color2 = Color3.fromRGB(128,128,128) },
 
 	TeamIndicator = {
-		Enabled = true, Position = "Right", UseTeamColor = false,
+		Enabled = false, Position = "Right", UseTeamColor = false,
 		Color = Color3.fromRGB(255,255,255), Compact = false, TextSize = 10,
 	},
 	FriendlyIndicator = {
-		Enabled = true, Position = "Right", CheckTeam = false, CheckFriends = false,
+		Enabled = false, Position = "Right", CheckTeam = false, CheckFriends = false,
 		Text = "[F]", Color = Color3.fromRGB(0,255,0),
 	},
 	Weapon = {
@@ -124,8 +126,8 @@ local ESPConfig = {
 
 	Skeleton = {
 		Thickness = 1, Enabled = false, Color = Color3.fromRGB(255,255,255),
-		Outline = true, OutlineColor = Color3.fromRGB(0,0,0),
-		Gradient = { Enabled = true, Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(100,200,255) },
+		Outline = false, OutlineColor = Color3.fromRGB(0,0,0),
+		Gradient = { Enabled = false, Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(100,200,255) },
 	},
 
 	OffScreenArrows = {
@@ -138,7 +140,7 @@ local ESPConfig = {
 	Distance = {
 		Enabled = false, Unit = "Meters", StudsPerMeter = 3, Ending = "m",
 		Gap = 3, OutlineStyle = "Inherit", Font = "Proggy Clean", TextSize = 12,
-		Gradient = { Enabled = true, Mode = "Flow", Color2 = Color3.fromRGB(128,128,128) },
+		Gradient = { Enabled = false, Mode = "Flow", Color2 = Color3.fromRGB(128,128,128) },
 		Color = Color3.fromRGB(255,255,255),
 	},
 
@@ -146,46 +148,15 @@ local ESPConfig = {
 		Enabled = false, Type = "Shader", -- Shader / MeshChams / Highlight / Adornment
 		Shader = {
 			Theme="Mono", VisibleCheck=false, Speed=1, Scale=1, Opacity=0.92, Brightness=1,
-			Outline=true, ThroughWalls=true, TeamCheck=false, MaxDistance=math.huge,
-			SelfChams=false, SelfMode="Shader", UseShader=true,
+			Outline=false, ThroughWalls=false, TeamCheck=false, MaxDistance=math.huge,
+			SelfChams=false, SelfMode="Shader", UseShader=false,
 		},
 		Highlight   = { FillColor=Color3.fromRGB(255,255,255), FillTransparency=1, OutlineColor=Color3.fromRGB(255,255,255), OutlineTransparency=0, VisibleCheck=false },
 		Adornment   = { Color=Color3.fromRGB(59,144,204), VisibleColor=Color3.fromRGB(59,204,90), Transparency=0.7, AlwaysOnTop=false, VisibleCheck=false },
 		MeshChams   = { FillColor=Color3.fromRGB(59,144,204), FillTransparency=0.6, OutlineColor=Color3.fromRGB(255,255,255), OutlineTransparency=0, VisibleCheck=false },
 	},
 
-	Directories = {
-		{
-			DisplayName = "UAZ", Path = "workspace", Multiple = true,
-			Cheap = false, NonHuman = true, NoStatus = true, Contains = {}, Names = { "UAZ" },
-			Config = {
-				Boxes = true, BoxColor = Color3.fromRGB(255,150,0), BoxThickness = 1.5,
-				BoxFill = {
-					Enabled = true, Color = Color3.fromRGB(255,150,0), Transparency = 0.8,
-					Gradient = { Enabled=true, Color1=Color3.fromRGB(255,255,255), Color2=Color3.fromRGB(128,128,128), Color3=Color3.fromRGB(0,0,0), Rotation=0, Animated=true, Speed=90, Direction="Left" },
-				},
-				TextColor = Color3.fromRGB(255,200,50), TextSize = 12, TextOutline = true, TextGap = 4, Font = "Proggy Clean",
-				Distance  = { Enabled=true, Unit="Meters", Ending="m", Gap=5, Color=Color3.fromRGB(255,200,50) },
-				Chams = {
-					Enabled = true, Type = "Highlight",
-					Highlight = { FillColor=Color3.fromRGB(255,150,0), FillTransparency=0.7, OutlineColor=Color3.fromRGB(255,255,255), OutlineTransparency=1, VisibleCheck=false },
-					Adornment = { Color=Color3.fromRGB(255,150,0), VisibleColor=Color3.fromRGB(0,255,0), Transparency=0.5, AlwaysOnTop=true, VisibleCheck=true },
-				},
-				Flags = {
-					Enabled=true, Position="Left", SideGap=4, TextGap=2, Font="Smallest Pixel-7", TextSize=9,
-					Options = { Idle=true, Moving=true },
-					Colors  = { Idle=Color3.fromRGB(255,255,255), Moving=Color3.fromRGB(255,150,0) },
-				},
-				HealthBar = {
-					Enabled=true, Position="Bottom", SideGap=2, Width=2, ShowText=true,
-					TextFollowBar=true, HideWhenFullHP=false, FollowGradientColorText=true,
-					Outline   = { Style="Full", Color=Color3.fromRGB(0,0,0) },
-					Gradient  = { Enabled=true, Color1=Color3.fromRGB(255,255,255), Color2=Color3.fromRGB(128,128,128), Color3=Color3.fromRGB(0,0,0) },
-				},
-				Skeleton = { Enabled=false, Color=Color3.fromRGB(255,255,255), Outline=true, OutlineColor=Color3.fromRGB(0,0,0) },
-			},
-		},
-	},
+	Directories = {}, -- opt-in only
 }
 
 -- ─── Utility: deep copy / merge ──────────────────────────────────────────────
@@ -247,7 +218,6 @@ local FontsToDownload = {
 	["Tahoma Modern Bold"]= { TTF = "https://github.com/ExtroDevGit/Coincide-UI/raw/refs/heads/main/Tahoma-Modern-Bold.ttf" },
 }
 local ESPFonts = { Loaded = {} }
-local FontsStillLoading = true
 
 -- ─── Font loading ────────────────────────────────────────────────────────────
 local FontLoadingCapable = writefile and isfile and getcustomasset
@@ -255,10 +225,11 @@ local FontLoadingCapable = writefile and isfile and getcustomasset
 local function LoadCustomFont(Name, Link)
 	if not FontLoadingCapable then return end
 	local fn = "XoneScriptKESP_" .. Name:gsub("%s+","")
-	local okDL, data = pcall(function() return game:HttpGet(Link) end)
-	if not okDL or not data or data == "" then return end
-	local okWrite = pcall(writefile, fn..".ttf", data)
-	if not okWrite then return end
+    if not isfile(fn..".ttf") then
+        local ok,data=pcall(function() return game:HttpGet(Link) end)
+        if not ok or type(data)~="string" or #data<100 then return end
+        if not pcall(writefile,fn..".ttf",data) then return end
+    end
 	local okConfig = pcall(function()
 		local cfg = { name = fn, faces = {{ name="Regular", weight=400, style="normal", assetId=getcustomasset(fn..".ttf") }} }
 		writefile(fn..".ttf.json", HttpService:JSONEncode(cfg))
@@ -268,100 +239,82 @@ local function LoadCustomFont(Name, Link)
 	if okLoad and font then ESPFonts.Loaded[Name] = font end
 end
 
-local function AttemptLoadFonts()
-	if not FontLoadingCapable then FontsStillLoading = false; return end
-	for Name, Table in pairs(FontsToDownload) do
-		if not ESPFonts.Loaded[Name] then LoadCustomFont(Name, Table.TTF) end
-	end
-	FontsStillLoading = false
-	for Name in pairs(FontsToDownload) do
-		if not ESPFonts.Loaded[Name] then FontsStillLoading = true; break end
-	end
+-- Fonts are requested only by visible text. HTTP, JSON and file writes never run in RenderStepped.
+local fontRevision=0
+local fontPending={}
+local function requestFont(name)
+    local face=ESPFonts.Loaded[name]
+    if face or not FontLoadingCapable or not FontsToDownload[name] or fontPending[name] then return face end
+    fontPending[name]=true
+    task.defer(function()
+        local ok=pcall(LoadCustomFont,name,FontsToDownload[name].TTF)
+        if ok and ESPFonts.Loaded[name] then fontRevision+=1 end
+    end)
+    return nil
 end
-
-task.spawn(function() task.wait(1); AttemptLoadFonts() end)
-
--- ─── Config cache (version-based, no per-frame wipe) ─────────────────────────
-local _defaultCfgCache    = {}
-local _overrideCfgCaches  = setmetatable({}, { __mode = "k" })
-local _cfgCache           = _defaultCfgCache
-local _currentConfigOverride = nil
-
-local _configVersion      = 0
-local _defaultCfgVersion  = -1
-local _overrideCfgVersions = setmetatable({}, { __mode = "k" })
-local _splitCache         = {}   -- path → pre-split key array, never cleared
-
--- Call this whenever ESPConfig is mutated from outside
-local function InvalidateConfigCache()
-	_configVersion = _configVersion + 1
+local function setFont(label,name)
+    local face=requestFont(name)
+    if face then label.FontFace=face else label.Font=_fontMap[name] or Enum.Font.Code end
 end
-
--- Called once per RuntimeStep — just resets the active-cache pointer, no wipe
+local _configVersion=0
+local _currentConfigOverride
+local _splitCache={}
+local _defaultCfgCache={}
+local _overrideCfgCaches=setmetatable({}, {__mode='k'})
+local _cfgCache=_defaultCfgCache
 local function BeginConfigCacheFrame()
-	_cfgCache = _defaultCfgCache
-	_currentConfigOverride = nil
+    _cfgCache=_defaultCfgCache
+    _currentConfigOverride=nil
 end
-
+local function InvalidateConfigCache()
+    _configVersion+=1
+    table.clear(_defaultCfgCache);table.clear(_overrideCfgCaches)
+    BeginConfigCacheFrame()
+end
+local function selectConfig(override)
+    if override==_currentConfigOverride then return end
+    if not override then BeginConfigCacheFrame();return end
+    _currentConfigOverride=override
+    local cache=_overrideCfgCaches[override]
+    if not cache then cache={};_overrideCfgCaches[override]=cache end
+    _cfgCache=cache
+end
 local function GetCfg(path)
-	local version = _configVersion
-	if _currentConfigOverride then
-		local ovc = _overrideCfgVersions[_currentConfigOverride]
-		if ovc ~= version then
-			_overrideCfgCaches[_currentConfigOverride] = {}
-			_overrideCfgVersions[_currentConfigOverride] = version
-		end
-		_cfgCache = _overrideCfgCaches[_currentConfigOverride]
-	else
-		if _defaultCfgVersion ~= version then
-			table.clear(_defaultCfgCache)
-			_defaultCfgVersion = version
-		end
-		_cfgCache = _defaultCfgCache
-	end
-
-	local cached = _cfgCache[path]
-	if cached ~= nil then return cached end
-
-	local keys = _splitCache[path]
-	if not keys then
-		keys = path:split(".")
-		_splitCache[path] = keys
-	end
-
-	-- Try override walk
-	local current    = _currentConfigOverride
-	local foundOver  = current ~= nil
-	if foundOver then
-		for _, key in ipairs(keys) do
-			if type(current) == "table" and current[key] ~= nil then
-				current = current[key]
-			else
-				foundOver = false
-				break
-			end
-		end
-	end
-	if foundOver then
-		_cfgCache[path] = current
-		return current
-	end
-
-	-- Default walk
-	local def = ESPConfig
-	for _, key in ipairs(keys) do def = def[key] end
-	_cfgCache[path] = def
-	return def
+    local v=_cfgCache[path]
+    if v~=nil then return v end
+    local keys=_splitCache[path]
+    if not keys then keys=path:split('.');_splitCache[path]=keys end
+    local current=_currentConfigOverride
+    if current then
+        for _,k in ipairs(keys) do
+            if type(current)~='table' then current=nil;break end
+            current=current[k]
+            if current==nil then break end
+        end
+        if current~=nil then _cfgCache[path]=current;return current end
+    end
+    local def=ESPConfig
+    for _,k in ipairs(keys) do def=def[k] end
+    _cfgCache[path]=def
+    return def
 end
-
--- ─── Module-level reused tables (no per-frame alloc) ─────────────────────────
-local _leftTags       = {}
-local _rightTags      = {}
-
+local _friends=setmetatable({}, {__mode='k'})
+local function isFriend(p,now)
+    local state=_friends[p]
+    if not state then state={nextTry=0,yes=false};_friends[p]=state end
+    if not state.pending and now>=state.nextTry then
+        state.pending=true;state.nextTry=now+30
+        task.defer(function()
+            local ok,yes=pcall(function()return LocalPlayer:IsFriendsWith(p.UserId) end)
+            if ok then state.yes=yes==true end
+            state.pending=false
+        end)
+    end
+    return state.yes
+end
 
 -- ─── Team tag cache (invalidate on team change, not every frame) ──────────────
-local _teamTagCache    = {}
-local _teamTagConns    = {}
+local _teamTagCache    = setmetatable({}, {__mode="k"})
 
 local function GetTeamTag(player, compact, useTeamColor, fallbackColor)
 	if not player.Team then return nil end
@@ -375,15 +328,6 @@ local function GetTeamTag(player, compact, useTeamColor, fallbackColor)
 	local displayName = compact and CompactTeamName(name) or name
 	local tag = string.format('<font color="%s">[%s]</font>', ColorToHex(color), displayName)
 	_teamTagCache[player] = { teamName=name, color=color, compact=compact, tag=tag }
-	if not _teamTagConns[player] then
-		_teamTagConns[player] = player.AncestryChanged:Connect(function()
-			_teamTagCache[player]  = nil
-			if _teamTagConns[player] then
-				_teamTagConns[player]:Disconnect()
-				_teamTagConns[player] = nil
-			end
-		end)
-	end
 	return tag
 end
 
@@ -435,23 +379,36 @@ do
     local function strip(obj,i,x,y,w,h)
         local line,back=obj.ActiveLines[i],obj.ActiveEdges[i]
         local o=obj.EdgeSize
-        line.Position=UDim2.fromOffset(x,y);line.Size=UDim2.fromOffset(w,h)
-        line.BackgroundColor3=obj.Ink;line.Visible=true
-        back.Visible=o>0
+        local first=not line.Visible
+        local resize=obj.StripsResize or first
+        line.Position=UDim2.fromOffset(x,y)
+        if resize then line.Size=UDim2.fromOffset(w,h) end
+        if obj.StripsStyle or first then line.BackgroundColor3=obj.Ink end
+        if first then line.Visible=true end
+        if obj.StripsStyle or first then back.Visible=o>0 end
         if o>0 then
-            back.Position=UDim2.fromOffset(x-o,y-o);back.Size=UDim2.fromOffset(w+2*o,h+2*o)
-            back.BackgroundColor3=obj.EdgeColor
+            back.Position=UDim2.fromOffset(x-o,y-o)
+            if resize then back.Size=UDim2.fromOffset(w+2*o,h+2*o) end
+            if obj.StripsStyle or first then back.BackgroundColor3=obj.EdgeColor end
         end
     end
     function BoxRenderer.draw(obj,x,y,w,h,t,ink)
         if not GetCfg("Boxes") or w<1 or h<1 then BoxRenderer.hide(obj);return end
         local corner=GetCfg("BoxType")=="Corner"
         local lines=corner and obj.CornerLines or obj.Lines
+        if not lines[1] then
+            local edges=corner and obj.CornerOutlines or obj.Outlines
+            for i=1,(corner and 8 or 4) do
+                lines[i],edges[i]=pair(obj.Container,corner and "Corner" or "Full",i)
+            end
+        end
         if obj.ActiveLines and obj.ActiveLines~=lines then BoxRenderer.hide(obj) end
         local o=GetCfg("Outlines.Style")~="None" and GetCfg("Outlines.Enabled")~=false and GetCfg("Outlines.Thickness") or 0
         local border=GetCfg("Outlines.Color")
         if obj.ActiveLines==lines and obj.BX==x and obj.BY==y and obj.BW==w and obj.BH==h and obj.BT==t
             and obj.Ink==ink and obj.EdgeSize==o and obj.EdgeColor==border then return end
+        obj.StripsResize=obj.ActiveLines~=lines or obj.BW~=w or obj.BH~=h or obj.BT~=t or obj.EdgeSize~=o
+        obj.StripsStyle=obj.Ink~=ink or obj.EdgeSize~=o or obj.EdgeColor~=border or obj.ActiveLines~=lines
         obj.BX,obj.BY,obj.BW,obj.BH,obj.BT=x,y,w,h,t
         obj.ActiveLines=lines;obj.ActiveEdges=corner and obj.CornerOutlines or obj.Outlines
         obj.Ink,obj.EdgeSize,obj.EdgeColor=ink,o,border
@@ -640,7 +597,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     return float4(saturate(scene), 1.0);
 }]]
 
-local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.8" }
+local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.9" }
 Chams.__index = Chams
 local function theme(pattern,a,b,c) return { Pattern=pattern, A=a, B=b, C=c } end
 Chams.Themes = {
@@ -1046,7 +1003,9 @@ function Chams:Refresh()
     local roster=Players:GetPlayers()
     for _,player in ipairs(roster) do
         local char=player.Character
-        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        local cached=self._actors[player]
+        local hum=cached and not cached.dirty and cached.char==char and cached.hum
+        if not hum and char then hum=char:FindFirstChildOfClass("Humanoid") end
         if not (char and char.Parent and (not hum or hum.Health>0) and self:_shouldShow(player,char)) then
             self:_remove(player)
         elseif player==lp and selfMaterial then
@@ -1054,6 +1013,7 @@ function Chams:Refresh()
             updateSelf(self,char,selfMaterial)
         else
             local s=Native.state(self,player,char)
+            s.hum=hum
             if player~=lp and not Native.onScreen(s,cam) then
                 Native.finish(s,0);self._highlights[player]=nil
             else
@@ -1128,14 +1088,15 @@ XoneScriptKESP.Chams = XoneScriptKChams
 local ShaderBridge = {}
 do
     local instance,window,library,mask
+    ShaderBridge.active=false
     local lastOptions,lastUseOthers,lastVersion,lastType,lastVisible
     local function differs(opts,old)
         for k,v in pairs(opts) do if old[k]~=v then return true end end
         for k in pairs(old) do if opts[k]==nil then return true end end
         return false
     end
-    local function updateMask()
-        if not instance then return end
+    local function updateMask(initial)
+        if not instance or (not initial and not instance:IsShaderActive()) then return end
         if mask then
             instance:SetMask(mask[1],mask[2],mask[3],mask[4])
             return
@@ -1149,6 +1110,7 @@ do
         end
     end
     function ShaderBridge.stop()
+        ShaderBridge.active=false
         if instance then instance:Disable();instance=nil end
         lastOptions,lastUseOthers,lastVersion=nil,nil,nil
     end
@@ -1172,7 +1134,8 @@ do
                 if differs(opts,instance.Options) or type(opts.Theme)=="table" then instance:Configure(opts) end
             else
                 instance=XoneScriptKChams.new(opts)
-                updateMask()
+                ShaderBridge.active=true
+                updateMask(true)
                 instance:Enable()
             end
             lastVersion,lastOptions,lastUseOthers=_configVersion,o,useOthers
@@ -1308,12 +1271,13 @@ do
 	function FillFX.render(obj,now,width,height,force)
 		local fill,grad = obj.BoxFill,obj.BoxFillGradient
 		if not (GetCfg("Boxes") and GetCfg("BoxFill.Enabled")) then
-			if obj.Filling or obj.PreviewFill then FillFX.hide(obj) end
+			if obj.Filling or (obj.PreviewFill and force) then FillFX.hide(obj) end
 			obj.Filling=false
 			return
 		end
-		obj.Filling=true
-		if not obj.PreviewFill then fill.Visible=true end
+		local refresh=force or not obj.Filling or obj.FillVersion~=_configVersion or obj.FillCfg~=_currentConfigOverride
+        obj.FillVersion=_configVersion;obj.FillCfg=_currentConfigOverride;obj.Filling=true
+        if refresh and not obj.PreviewFill then fill.Visible=true end
 		local mode=GetCfg("BoxFill.Gradient.Mode")
 		local dir=GetCfg("BoxFill.Gradient.Direction")=="Left" and -1 or 1
 		local speed=math.clamp(tonumber(GetCfg("BoxFill.Gradient.AnimSpeed")) or 1,0.2,3)
@@ -1321,10 +1285,10 @@ do
 		local t=now*speed
 		local sweep=mode=="Flow" or mode=="Both"
 		if GetCfg("BoxFill.Gradient.Enabled") then
-			fill.BackgroundTransparency=1-opacity
-			fill.BackgroundColor3=white
-			grad.Enabled=true
-			stops(obj,grad,force)
+            if refresh then
+                fill.BackgroundTransparency=1-opacity;fill.BackgroundColor3=white;grad.Enabled=true
+                stops(obj,grad,force)
+            end
 			local angle=GetCfg("BoxFill.Gradient.Rotation") or 90
 			if mode=="Rotate" or mode=="Both" then
 				angle=(angle+t*70*dir)%360
@@ -1332,22 +1296,26 @@ do
 				-- Pre-1.3 Speed is degrees / second, not a multiplier.
 				angle=(angle+now*(GetCfg("BoxFill.Gradient.Speed") or 125)*dir)%360
 			end
-			grad.Rotation=angle
-			grad.Offset=sweep and Vector2.new(math.sin(t*1.6)*0.35*dir,0) or zero
+            if refresh or grad.Rotation~=angle then grad.Rotation=angle end
+            if sweep then grad.Offset=Vector2.new(math.sin(t*1.6)*0.35*dir,0) elseif refresh then grad.Offset=zero end
 		else
-			grad.Enabled=false; grad.Offset=zero; grad.Rotation=0
-			fill.BackgroundColor3=GetCfg("BoxFill.Color")
-			local fade=math.clamp(1-(math.min(width,height)/60),0,0.45)
-			fill.BackgroundTransparency=1-(1-math.max(0,GetCfg("BoxFill.Transparency")-fade))*opacity
+            if refresh then
+                grad.Enabled=false;grad.Offset=zero;grad.Rotation=0
+                fill.BackgroundColor3=GetCfg("BoxFill.Color")
+            end
+            local fade=math.clamp(1-math.min(width,height)/60,0,.45)
+            if refresh or obj.StaticFade~=fade then
+                obj.StaticFade=fade
+                fill.BackgroundTransparency=1-(1-math.max(0,GetCfg("BoxFill.Transparency")-fade))*opacity
+            end
 		end
 		if sweep and opacity>0 then
 			local band=obj.Sweep or makeBand(obj)
 			local phase=(t*0.55)%1
 			if dir<0 then phase=1-phase end
 			band.Position=UDim2.new(-0.38+phase*1.38,0,0,0)
-			band.BackgroundTransparency=1-opacity
-			obj.Clip.Visible=true
-		elseif obj.Clip then obj.Clip.Visible=false end
+			if refresh then band.BackgroundTransparency=1-opacity;obj.Clip.Visible=true end
+        elseif obj.Clip and obj.Clip.Visible then obj.Clip.Visible=false end
 	end
 end
 
@@ -1390,7 +1358,7 @@ do
 		if not obj.Bones then return end
 		for _,f in pairs(obj.Bones) do f:Destroy() end
 		for _,f in pairs(obj.BoneOutlines) do f:Destroy() end
-		obj.Bones=nil; obj.BoneOutlines=nil; obj.ActiveBones=0
+		obj.Bones=nil; obj.BoneOutlines=nil; obj.ActiveBones=0;obj.Drawn=nil;obj.RigModel=nil;obj.Parts=nil;obj.Rig=nil
 	end
 	-- Clip partial lines at the viewport instead of stretching them across its edges.
 	local function clipAxis(p,d,maxCoord,u,v)
@@ -1410,19 +1378,37 @@ do
 		local len=math.sqrt(dx*dx+dy*dy)*(v-u)
 		if not (len>=0.5 and len<math.huge) then return false end
 		local t=(u+v)*0.5
-		local midpoint=UDim2.new(0,originX+a.X+t*dx,0,originY+a.Y+t*dy)
-		local angle=math.deg(math.atan2(dy,dx))
-		local line=obj.Bones[index] or stroke(obj.Container,index,false)
-		obj.Bones[index]=line
-		line.Size=UDim2.new(0,len+thickness,0,thickness)
-		line.Position=midpoint; line.Rotation=angle; line.BackgroundColor3=color; line.Visible=true
-		local border=obj.BoneOutlines[index]
-		if outline then
-			border=border or stroke(obj.Container,index,true)
-			obj.BoneOutlines[index]=border
-			border.Size=UDim2.new(0,len+thickness+2,0,thickness+2)
-			border.Position=midpoint; border.Rotation=angle; border.BackgroundColor3=edge; border.Visible=true
-		elseif border then border.Visible=false end
+        local mx,my=originX+a.X+t*dx,originY+a.Y+t*dy
+        local slot=obj.Drawn[index]
+        if not slot then slot={};obj.Drawn[index]=slot end
+        local old=slot.length
+        local moved=not old or math.abs(slot.x-mx)>=.125 or math.abs(slot.y-my)>=.125
+        local sized=not old or math.abs(old-len)>=.125 or slot.thickness~=thickness
+        local turned=not old or math.abs(slot.dx-dx)>.035 or math.abs(slot.dy-dy)>.035
+        local show=index>(obj.ActiveBones or 0)
+        if not (moved or sized or turned or show or slot.ink~=color or slot.outline~=outline or slot.edge~=edge) then return true end
+        local line=obj.Bones[index] or stroke(obj.Container,index,false);obj.Bones[index]=line
+        if moved then slot.x,slot.y=mx,my;line.Position=UDim2.fromOffset(mx,my) end
+        if sized then slot.length=len;slot.thickness=thickness;line.Size=UDim2.fromOffset(len+thickness,thickness) end
+        if turned then
+            slot.dx,slot.dy=dx,dy
+            local angle=math.deg(math.atan2(dy,dx))
+            turned=not slot.angle or math.abs(slot.angle-angle)>=.02
+            if turned then line.Rotation=angle;slot.angle=angle end
+        end
+        if slot.ink~=color then line.BackgroundColor3=color;slot.ink=color end
+        if show then line.Visible=true end
+        local border=obj.BoneOutlines[index]
+        if outline then
+            local init=not slot.outline
+            border=border or stroke(obj.Container,index,true);obj.BoneOutlines[index]=border
+            if moved or init then border.Position=line.Position end
+            if sized or init then border.Size=UDim2.fromOffset(slot.length+thickness+2,thickness+2) end
+            if turned or init then border.Rotation=line.Rotation end
+            if slot.edge~=edge or init then border.BackgroundColor3=edge end
+            if init or show then border.Visible=true end
+        elseif slot.outline and border then border.Visible=false end
+        slot.edge,slot.outline=edge,outline
 		return true
 	end
 
@@ -1430,7 +1416,19 @@ do
 		if not (GetCfg("Skeleton.Enabled") and model and camera and model:IsA("Model")) then
 			Bones.hide(obj); return
 		end
-		local rig = model:FindFirstChild("UpperTorso") and r15 or (model:FindFirstChild("Torso") and r6)
+		local rig=obj.Rig
+        if obj.RigModel~=model or obj.DirtyRig or not rig then
+            rig=model:FindFirstChild("UpperTorso") and r15 or (model:FindFirstChild("Torso") and r6)
+            obj.RigModel=model;obj.Rig=rig;obj.DirtyRig=false
+            obj.Parts=obj.Parts or {};table.clear(obj.Parts)
+            if rig then
+                for i,node in ipairs(rig) do
+                    local p=model:FindFirstChild(node[1])
+                    if not p and node[4] then p=model:FindFirstChild(node[4]) end
+                    if p and p:IsA("BasePart") then obj.Parts[i]=p end
+                end
+            end
+        end
 		if not rig then Bones.hide(obj);return end
 		local w,h,ox,oy,focal
 		if viewport then
@@ -1444,17 +1442,17 @@ do
 			w,h,ox,oy=v.X,v.Y,0,0
 		end
 		if w<1 or h<1 then Bones.hide(obj);return end
-		if not obj.Bones then obj.Bones={};obj.BoneOutlines={};obj.Joints={} end
+		if not obj.Bones then obj.Bones={};obj.BoneOutlines={};obj.Joints={};obj.Drawn={} end
 		local joints=obj.Joints
 		local color,edge=GetCfg("Skeleton.Color"),GetCfg("Skeleton.OutlineColor")
 		local outline=GetCfg("Skeleton.Outline")==true
 		local thick=math.clamp(tonumber(GetCfg("Skeleton.Thickness")) or 1,1,5)
 		local count=0
 		for i,node in ipairs(rig) do
-			local p=model:FindFirstChild(node[1])
-			if not p and node[4] then p=model:FindFirstChild(node[4]) end
-			local point
-			if p and p:IsA("BasePart") then
+			local p=obj.Parts[i]
+            if not p or p.Parent~=model then obj.DirtyRig=true;p=nil end
+            local point
+            if p then
 				local world=p.Position
 				if node[2]~=0 then world=p.CFrame*Vector3.new(0,node[2]*p.Size.Y*0.5,0) end
 				if viewport then
@@ -1575,6 +1573,7 @@ do
 		if fx.Label.Parent then fx.Label.TextSize=fx.Size; fx.Label.TextColor3=fx.TextColor end
 	end
 	function TextFX.unbind()
+        TextFX.hasView=false
 		if not preview then return end
 		PreviewChams.restore(preview)
 		restore(preview.NameFX); restore(preview.DistFX)
@@ -1594,11 +1593,13 @@ do
 		local p = preview
 		if not p then return end
 		if not (p.Root.Parent and p.Text.Parent and p.DistanceText.Parent) then TextFX.unbind(); return end
-		if not force and (not p.Root.Visible or (p.UI and not p.UI:IsEffectivelyVisible(p.Root))) then return end
+		if not force and (not p.View.Settings.Enabled or not p.Root.Visible or (p.UI and not p.UI:IsEffectivelyVisible(p.Root))) then return end
 		local style = GetCfg("TextOutline") ~= false and GetCfg("TextOutlineStyle") or "None"
 		local color = GetCfg("TextOutlineColor") or GetCfg("Outlines.Color")
-		p.Text.TextSize = GetCfg("TextSize")
-		p.DistanceText.TextSize = GetCfg("Distance.TextSize")
+		if force then
+            p.Text.TextSize=GetCfg("TextSize")
+            p.DistanceText.TextSize=GetCfg("Distance.TextSize")
+        end
 		TextFX.draw(p, now, GetCfg("Names"), GetCfg("Distance.Enabled"), style, color)
 		local v=p.View.Viewport
 		if not v or not v.Parent then Bones.hide(p);PreviewChams.restore(p);return end
@@ -1629,6 +1630,7 @@ do
 			BoxFill=root, BoxFillGradient=root:FindFirstChildOfClass("UIGradient"),
 			NameFX=previewState(name,ns), DistFX=previewState(dist,ds)}
 		BoxRenderer.bind(preview)
+        TextFX.hasView=true
 		BeginConfigCacheFrame()
 		TextFX.previewStep(os.clock(),true)
 		return true
@@ -1710,40 +1712,10 @@ do
     end
 end
 
-local CreateESPObj = LPHNoVirtualize(function(name)
-	local espObj = {
-		Visible = false, Lines = {}, Outlines = {},
-		CornerLines = {}, CornerOutlines = {}, FlagLabels = {},
-	}
-
-	local container = Instance.new("Frame")
-	container.BackgroundTransparency = 1
-	container.Name   = "XoneScriptKESP_Obj"
-	container.Parent = ScreenGui
-	espObj.Container = container
-
-	local boxFill = Instance.new("Frame")
-	boxFill.BorderSizePixel = 0; boxFill.ZIndex = 0; boxFill.Visible = false
-	boxFill.Parent = container
-	espObj.BoxFill = boxFill
-
-	local fillGradient = Instance.new("UIGradient")
-	fillGradient.Parent = boxFill
-	espObj.BoxFillGradient = fillGradient
-
-	local glow = Instance.new("ImageLabel")
-	glow.Name="Glow"; glow.Position=UDim2.new(0,-23,0,-23); glow.Size=UDim2.new(1,46,1,46)
-	glow.BackgroundTransparency=1; glow.BorderSizePixel=0
-	glow.Image="rbxassetid://18245826428"; glow.ImageColor3=Color3.fromRGB(255,255,255)
-	glow.ImageTransparency=0.8; glow.ScaleType=Enum.ScaleType.Slice
-	glow.SliceCenter=Rect.new(Vector2.new(21,21),Vector2.new(80,80))
-	glow.Visible=false; glow.ZIndex=0; glow.Parent=container
-	local glowGradient = Instance.new("UIGradient"); glowGradient.Rotation=90; glowGradient.Parent=glow
-	espObj.Glow=glow; espObj.GlowGradient=glowGradient
-
-	BoxRenderer.init(espObj,container)
-
-	local function SetupLabel(label)
+-- Runtime objects start with a hidden container. Allocate a feature only if used.
+local Widgets={}
+do
+local function SetupLabel(label,container)
 		label.BackgroundTransparency = 1
 		label.Size        = UDim2.new(0,100,0,ESPConfig.TextSize)
 		label.Font        = _fontMap[ESPConfig.Font] or Enum.Font.Code
@@ -1760,22 +1732,43 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 		stroke.Enabled      = ESPConfig.TextOutline
 		stroke.Parent       = label
 		labelStrokeMap[label] = stroke
-	end
+end
+local function label(container,align)
+    local l=Instance.new("TextLabel")
+    l.Visible=false; l.TextYAlignment=align
+    SetupLabel(l,container)
+    return l
+end
+function Widgets.fill(espObj)
+    if espObj.BoxFill then return end
+    local container=espObj.Container
+	local boxFill = Instance.new("Frame")
+	boxFill.BorderSizePixel = 0; boxFill.ZIndex = 0; boxFill.Visible = false
+	boxFill.Parent = container
+	espObj.BoxFill = boxFill
 
-	local nameText = Instance.new("TextLabel"); SetupLabel(nameText)
-	nameText.TextYAlignment=Enum.TextYAlignment.Bottom; nameText.RichText=true
-	nameText.Text=name; nameText.Visible=ESPConfig.Names
-	espObj.Text=nameText
-	espObj.TeamText=nil; espObj.TeamTextStroke=nil; espObj.FriendlyText=nil; espObj.FriendlyTextStroke=nil
+	local fillGradient = Instance.new("UIGradient")
+	fillGradient.Parent = boxFill
+	espObj.BoxFillGradient = fillGradient
 
-	local distText = Instance.new("TextLabel"); SetupLabel(distText)
-	distText.TextYAlignment=Enum.TextYAlignment.Top; distText.Visible=false
-	espObj.DistanceText=distText
+end
+function Widgets.glow(espObj)
+    if espObj.Glow then return end
+    local container=espObj.Container
+	local glow = Instance.new("ImageLabel")
+	glow.Name="Glow"; glow.Position=UDim2.new(0,-23,0,-23); glow.Size=UDim2.new(1,46,1,46)
+	glow.BackgroundTransparency=1; glow.BorderSizePixel=0
+	glow.Image="rbxassetid://18245826428"; glow.ImageColor3=Color3.fromRGB(255,255,255)
+	glow.ImageTransparency=0.8; glow.ScaleType=Enum.ScaleType.Slice
+	glow.SliceCenter=Rect.new(Vector2.new(21,21),Vector2.new(80,80))
+	glow.Visible=false; glow.ZIndex=0; glow.Parent=container
+	local glowGradient = Instance.new("UIGradient"); glowGradient.Rotation=90; glowGradient.Parent=glow
+	espObj.Glow=glow; espObj.GlowGradient=glowGradient
 
-	local weaponText = Instance.new("TextLabel"); SetupLabel(weaponText)
-	weaponText.TextYAlignment=Enum.TextYAlignment.Top; weaponText.Visible=false
-	espObj.WeaponText=weaponText
-
+end
+function Widgets.health(espObj)
+    if espObj.HealthBar then return end
+    local container=espObj.Container
 	local healthBarOutline = Instance.new("Frame")
 	healthBarOutline.BackgroundColor3=ESPConfig.Outlines.Color; healthBarOutline.BorderSizePixel=0
 	healthBarOutline.Visible=false; healthBarOutline.ZIndex=1; healthBarOutline.Parent=container
@@ -1801,19 +1794,9 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 	healthGradient.Parent = healthBar
 	espObj.HealthGradient = healthGradient
 
-	local healthText = Instance.new("TextLabel"); SetupLabel(healthText)
-	healthText.TextYAlignment=Enum.TextYAlignment.Center; healthText.ZIndex=3; healthText.Visible=false
-	espObj.HealthText=healthText
-
-	for i=1,5 do
-		local flag = Instance.new("TextLabel"); SetupLabel(flag)
-		flag.TextSize = ESPConfig.Flags.TextSize
-		flag.Font     = _fontMap[ESPConfig.Flags.Font] or Enum.Font.Code
-		if ESPFonts.Loaded[ESPConfig.Flags.Font] then flag.FontFace = ESPFonts.Loaded[ESPConfig.Flags.Font] end
-		flag.Visible  = false
-		espObj.FlagLabels[i] = flag
-	end
-
+end
+function Widgets.arrows(espObj)
+    if espObj.ArrowInner then return end
 	local arrowInner = Instance.new("TextLabel")
 	arrowInner.BackgroundTransparency=1; arrowInner.Text="▲"
 	arrowInner.TextColor3=ESPConfig.OffScreenArrows.Color; arrowInner.TextSize=ESPConfig.OffScreenArrows.Size
@@ -1839,52 +1822,53 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 		return l
 	end
 	espObj.ArrowName=makeArrowLabel(); espObj.ArrowDist=makeArrowLabel()
-	espObj.Adornments={}; espObj.Highlight=nil
+end
+function Widgets.label(obj,key,alignment)
+    if not obj[key] then obj[key]=label(obj.Container,alignment) end
+    return obj[key]
+end
+function Widgets.flag(obj)
+    if not obj.FlagLabels[1] then obj.FlagLabels[1]=label(obj.Container,Enum.TextYAlignment.Center) end
+    return obj.FlagLabels[1]
+end
+function Widgets.hide(l)
+    if l and l.Visible then l.Visible=false end
+end
+function Widgets.noArrows(obj)
+    if not obj.ArrowInner then return end
+    Widgets.hide(obj.ArrowInner);Widgets.hide(obj.ArrowOutline)
+    Widgets.hide(obj.ArrowName);Widgets.hide(obj.ArrowDist)
+end
+function Widgets.hideHUD(obj)
+    if obj.Showing then
+        obj.Showing=false;obj.Container.Visible=false
+        Bones.hide(obj)
+        if obj.Filling then FillFX.hide(obj);obj.Filling=false end
+        obj.Dirty=true
+    end
+end
+function Widgets.hideAll(obj)
+    Widgets.hideHUD(obj);Widgets.noArrows(obj)
+    if obj.LegacyKind then Legacy.clear(obj) end
+end
+local function destroy(espObj)
+    if espObj.Dead then return end
+    espObj.Dead=true;espObj.Container:Destroy();Legacy.clear(espObj)
+    if espObj.ArrowInner then
+        espObj.ArrowInner:Destroy();espObj.ArrowOutline:Destroy()
+        espObj.ArrowName:Destroy();espObj.ArrowDist:Destroy()
+    end
+end
+function Widgets.create(name)
+    local container=Instance.new("Frame")
+    container.Name="XoneScriptKESP_Obj";container.BackgroundTransparency=1;container.Visible=false
+    container.Parent=ScreenGui
+    return {Container=container,Lines={},Outlines={},CornerLines={},CornerOutlines={},
+        Adornments={},FlagLabels={},Destroy=destroy,Dirty=true,DirtyRig=true,Showing=false}
+end
+end
+local CreateESPObj=Widgets.create
 
-	espObj.Destroy = function()
-		container:Destroy()
-		Legacy.clear(espObj)
-		if espObj.ArrowInner  then espObj.ArrowInner:Destroy() end
-		if espObj.ArrowOutline then espObj.ArrowOutline:Destroy() end
-		if espObj.ArrowName   then espObj.ArrowName:Destroy() end
-		if espObj.ArrowDist   then espObj.ArrowDist:Destroy() end
-	end
-	return espObj
-end)
-
--- ─── UpdateESPObj ────────────────────────────────────────────────────────────
-local UpdateESPObj = LPHNoVirtualize(function(
-	espObj, position, size, name, distanceStuds,
-	instance, resolvedHumanoid,        -- humanoid pre-resolved by caller
-	isCheap, nonHuman, noStatus, configOverride, onScreen
-)
-	-- Set active config
-	_currentConfigOverride = configOverride
-	if configOverride then
-		local ovc = _overrideCfgVersions[configOverride]
-		if ovc ~= _configVersion then
-			_overrideCfgCaches[configOverride] = {}
-			_overrideCfgVersions[configOverride] = _configVersion
-		end
-		_cfgCache = _overrideCfgCaches[configOverride]
-		if not _cfgCache then _cfgCache = {}; _overrideCfgCaches[configOverride] = _cfgCache end
-	else
-		if _defaultCfgVersion ~= _configVersion then
-			table.clear(_defaultCfgCache); _defaultCfgVersion = _configVersion
-		end
-		_cfgCache = _defaultCfgCache
-	end
-
-	local _now    = tick()
-	local humanoid = resolvedHumanoid   -- use pre-resolved value
-
-	-- Resolve playerOwner once
-	local playerOwner = (not nonHuman and instance:IsA("Model"))
-		and Players:GetPlayerFromCharacter(instance) or nil
-
-	Legacy.render(espObj,instance,playerOwner,humanoid and humanoid.Health<=0,_now)
-
-	-- ── ApplyTextOutline (local helper) ────────────────────────────────────
 	local function ApplyTextOutline(label, style, color)
 		local stroke = labelStrokeMap[label] or label:FindFirstChildOfClass("UIStroke")
 		if not stroke then return end
@@ -1892,15 +1876,171 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		else stroke.Enabled=true; stroke.Thickness=1; stroke.Color=color or Color3.fromRGB(0,0,0) end
 	end
 
+-- Keep the heavy and infrequently changing label properties out of the position pass.
+local HUD={}
+do
+    local top,bottom,center=Enum.TextYAlignment.Top,Enum.TextYAlignment.Bottom,Enum.TextYAlignment.Center
+    HUD.white=Color3.new(1,1,1)
+    local function label(obj,key,align,font,sz)
+        local l=Widgets.label(obj,key,align)
+        setFont(l,font);l.TextSize=sz;l.Size=UDim2.fromOffset(100,sz)
+        return l
+    end
+    function HUD.prepare(obj,cheap)
+        obj.Stamp=_configVersion;obj.Override=_currentConfigOverride;obj.FontRev=fontRevision;obj.Cheap=cheap
+        obj.TextSz=GetCfg('TextSize');obj.Col=GetCfg('TextColor');obj.Font=GetCfg('Font')
+        obj.Style=GetCfg('TextOutline') and GetCfg('TextOutlineStyle') or 'None'
+        obj.Edge=GetCfg('TextOutlineColor') or GetCfg('Outlines.Color')
+        obj.Names=GetCfg('Names');obj.Dist=not cheap and GetCfg('Distance.Enabled')
+        obj.Weapon=not cheap and GetCfg('Weapon.Enabled')
+        obj.HP=not cheap and GetCfg('HealthBar.Enabled');obj.Flags=not cheap and GetCfg('Flags.Enabled')
+        obj.Boxes=not cheap and GetCfg('Boxes');obj.Fill=obj.Boxes and GetCfg('BoxFill.Enabled')
+        obj.BonesOn=not cheap and GetCfg('Skeleton.Enabled')
+        obj.GlowOn=obj.Boxes and GetCfg('Glow');obj.BoxThickness=GetCfg('BoxThickness');obj.BoxColor=GetCfg('BoxColor')
+        obj.Arm=GetCfg('Outlines.Thickness');obj.DistSize=GetCfg('Distance.TextSize') or obj.TextSz
+        obj.TagChecks=obj.Names and (GetCfg('TeamIndicator.Enabled') or GetCfg('FriendlyIndicator.Enabled'))
+        obj.DistFactor=GetCfg('Distance.Unit')=='Meters' and math.max(.001,GetCfg('Distance.StudsPerMeter')) or 1
+        obj.DistEnd=GetCfg('Distance.Ending');obj.Gap=GetCfg('Distance.Gap') or 0
+        obj.WepGap=GetCfg('Weapon.Gap') or 0; obj.NameGap=GetCfg('TextGap') or 0
+        obj.NextName=0;obj.NextWeapon=0;obj.NextFlag=0;obj.LastDist=nil;obj.LastHP=nil
+        if obj.Names then
+            local l=label(obj,'Text',bottom,obj.Font,obj.TextSz);l.RichText=true;l.Visible=true
+        else Widgets.hide(obj.Text) end
+        if obj.Dist then label(obj,'DistanceText',top,GetCfg('Distance.Font'),obj.DistSize).Visible=true
+        else Widgets.hide(obj.DistanceText) end
+        if obj.Weapon then
+            local l=label(obj,'WeaponText',top,GetCfg('Weapon.Font'),GetCfg('Weapon.TextSize') or obj.TextSz)
+            l.TextColor3=GetCfg('Weapon.Color');ApplyTextOutline(l,GetCfg('Weapon.OutlineStyle') or obj.Style,obj.Edge)
+        else Widgets.hide(obj.WeaponText) end
+        if obj.HP then
+            Widgets.health(obj)
+            local g=obj.HealthGradient
+            local a,b,c=GetCfg('HealthBar.Gradient.Color1'),GetCfg('HealthBar.Gradient.Color2'),GetCfg('HealthBar.Gradient.Color3')
+            if obj.HPA~=a or obj.HPB~=b or obj.HPC~=c then
+                g.Color=ColorSequence.new({ColorSequenceKeypoint.new(0,a),ColorSequenceKeypoint.new(.5,b),ColorSequenceKeypoint.new(1,c)})
+                obj.HPA,obj.HPB,obj.HPC=a,b,c
+            end
+            if GetCfg('HealthBar.ShowText') then Widgets.label(obj,'HealthText',center).ZIndex=3 end
+        else Widgets.hide(obj.HealthBarOutline);Widgets.hide(obj.HealthText) end
+        if not obj.BonesOn then Bones.hide(obj) end
+        if not obj.Boxes then BoxRenderer.hide(obj) end
+        if obj.Fill then Widgets.fill(obj) elseif obj.Filling then FillFX.hide(obj);obj.Filling=false end
+        if obj.GlowOn then Widgets.glow(obj) else Widgets.hide(obj.Glow) end
+        if obj.Flags then
+            local l=Widgets.flag(obj);l.TextSize=GetCfg('Flags.TextSize');setFont(l,GetCfg('Flags.Font'))
+            l.TextXAlignment=GetCfg('Flags.Position')=='Right' and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right
+            ApplyTextOutline(l,GetCfg('Flags.OutlineStyle') or obj.Style,obj.Edge)
+        else Widgets.hide(obj.FlagLabels[1]) end
+    end
+    local function taggedName(owner,name,now)
+        if not owner then return name end
+        local left,right='',''
+        if GetCfg('TeamIndicator.Enabled') and owner.Team then
+            local tag=GetTeamTag(owner,GetCfg('TeamIndicator.Compact'),GetCfg('TeamIndicator.UseTeamColor'),GetCfg('TeamIndicator.Color'))
+            if tag then
+                if GetCfg('TeamIndicator.Position')=='Left' then left=tag..' ' else right=' '..tag end
+            end
+        end
+        if GetCfg('FriendlyIndicator.Enabled') then
+            local friendly=GetCfg('FriendlyIndicator.CheckTeam') and LocalPlayer.Team and owner.Team==LocalPlayer.Team
+            if friendly or (GetCfg('FriendlyIndicator.CheckFriends') and isFriend(owner,now)) then
+                local tag=string.format('<font color="%s">%s</font>',ColorToHex(GetCfg('FriendlyIndicator.Color')),GetCfg('FriendlyIndicator.Text'))
+                if GetCfg('FriendlyIndicator.Position')=='Left' then left=left..tag..' ' else right=right..' '..tag end
+            end
+        end
+        return left..name..right
+    end
+    function HUD.info(obj,model,owner,name,dist,now,moved,px,py,y,sy,above,below)
+        if obj.Names then
+            if obj.Cheap then
+                local value=math.floor(dist/obj.DistFactor)
+                if value~=obj.LastDist or obj.LastName~=name then
+                    obj.Text.Text=name..' '..value..obj.DistEnd;obj.LastName=name;obj.LastDist=value
+                end
+                if moved then obj.Text.Position=UDim2.fromOffset(px-50,py-obj.TextSz*.5) end
+                return
+            end
+            if obj.LastName~=name or obj.LastOwner~=owner or now>=obj.NextName then
+                obj.LastName,obj.LastOwner=name,owner;obj.NextName=obj.TagChecks and now+.25 or math.huge
+                local text=obj.TagChecks and taggedName(owner,name,now) or name
+                if obj.Text.Text~=text then obj.Text.Text=text end
+            end
+            if moved then obj.Text.Position=UDim2.fromOffset(px-50,y-obj.TextSz-obj.NameGap-above) end
+        end
+        local dy=y+sy+obj.Gap+below
+        if obj.Dist then
+            local value=math.floor(dist/obj.DistFactor)
+            if value~=obj.LastDist then obj.DistanceText.Text=value..obj.DistEnd;obj.LastDist=value end
+            if moved then obj.DistanceText.Position=UDim2.fromOffset(px-50,dy) end
+            dy+=obj.DistSize+obj.WepGap
+        end
+        if obj.Weapon then
+            local l=obj.WeaponText
+            if now>=obj.NextWeapon then
+                obj.NextWeapon=now+.10
+                local holding=model:FindFirstChild('Holding')
+                local text
+                if holding then
+                    if holding:IsA('ValueBase') then if holding.Value then text=tostring(holding.Value) end
+                    else text=holding.Name end
+                end
+                if (not text or text=='' or text=='nil') and GetCfg('Weapon.UseToolFallback') then
+                    local tool=model:FindFirstChildWhichIsA('Tool');text=tool and tool.Name
+                end
+                if text and text~='' and text~='nil' then
+                    if l.Text~=text then l.Text=text end
+                    if not l.Visible then l.Visible=true end
+                else Widgets.hide(l) end
+            end
+            if moved then l.Position=UDim2.fromOffset(px-50,dy) end
+        end
+    end
+    function HUD.flag(obj,hum,now,moved,x,y,sx,left,right)
+        local l=obj.FlagLabels[1]
+        if not hum then Widgets.hide(l);return end
+        if now>=obj.NextFlag then
+            obj.NextFlag=now+.08
+            local state=hum:GetState()
+            local walk=hum.MoveDirection.Magnitude>0 and GetCfg('Flags.Options.Moving')
+            local jump=(state==Enum.HumanoidStateType.Jumping or state==Enum.HumanoidStateType.FallingDown or state==Enum.HumanoidStateType.Freefall) and GetCfg('Flags.Options.Jumping')
+            local swim=state==Enum.HumanoidStateType.Swimming and GetCfg('Flags.Options.Swimming')
+            local key=jump and 'Jumping' or walk and 'Moving' or swim and 'Swimming' or GetCfg('Flags.Options.Idle') and 'Idle'
+            if key then
+                local t=jump and walk and 'Moving & Jumping' or key
+                if t~=l.Text then l.Text=t end
+                local color=GetCfg('Flags.Colors.'..key)
+                if l.TextColor3~=color then l.TextColor3=color end
+                if not l.Visible then l.Visible=true end
+            else Widgets.hide(l) end
+        end
+        if moved then
+            local gap=GetCfg('Flags.SideGap');local rx=GetCfg('Flags.Position')=='Right'
+            l.Position=UDim2.fromOffset(rx and x+sx+gap+right or x-100-gap-left,y-(GetCfg('Flags.Gap') or 2)-(GetCfg('Flags.Font')=='Smallest Pixel-7' and 3 or 0))
+        end
+    end
+end
+
+-- ─── UpdateESPObj ────────────────────────────────────────────────────────────
+local UpdateESPObj = LPHNoVirtualize(function(espObj,position,size,name,distanceStuds,instance,humanoid,
+    isCheap,nonHuman,noStatus,configOverride,onScreen,owner,knownRoot,projected,frameTime)
+    selectConfig(configOverride)
+    local _now=frameTime or os.clock()
+    local legacy=GetCfg('Chams.Enabled') and GetCfg('Chams.Type')~='Shader'
+    local playerOwner=owner
+    if not playerOwner and not nonHuman and (legacy or GetCfg('Names')) and instance:IsA('Model') then
+        playerOwner=Players:GetPlayerFromCharacter(instance)
+    end
+    if legacy or espObj.LegacyKind then Legacy.render(espObj,instance,playerOwner,humanoid and humanoid.Health<=0,_now) end
 	-- ── Off-screen arrows ──────────────────────────────────────────────────
-	if espObj.ArrowInner and GetCfg("OffScreenArrows.Enabled") and instance:IsA("Model") then
-		local rp = instance.PrimaryPart or instance:FindFirstChild("HumanoidRootPart") or instance:FindFirstChildWhichIsA("BasePart")
+	if not onScreen and GetCfg("OffScreenArrows.Enabled") and instance:IsA("Model") then
+		local rp = knownRoot or instance.PrimaryPart or instance:FindFirstChild("HumanoidRootPart") or instance:FindFirstChildWhichIsA("BasePart")
 		if rp then
-			local sp  = Camera:WorldToViewportPoint(rp.Position)
+			local sp  = projected or Camera:WorldToViewportPoint(rp.Position)
 			local vp  = Camera.ViewportSize
 			local cx,cy = vp.X/2, vp.Y/2
 			local onVp = sp.Z>0 and sp.X>=0 and sp.X<=vp.X and sp.Y>=0 and sp.Y<=vp.Y
 			if not onVp then
+                Widgets.arrows(espObj)
 				local orbit = GetCfg("OffScreenArrows.OrbitRadius")
 				local nx,ny,rot
 				if GetCfg("OffScreenArrows.ArrowMode") == "Compass" then
@@ -1972,80 +2112,56 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					ApplyTextOutline(espObj.ArrowDist, dOut and "Full" or "None", dOutCol or Color3.fromRGB(0,0,0))
 					espObj.ArrowDist.Visible=true
 				else espObj.ArrowDist.Visible=false end
-			else
-				espObj.ArrowInner.Visible=false; espObj.ArrowOutline.Visible=false
-				espObj.ArrowName.Visible=false;  espObj.ArrowDist.Visible=false
-			end
-		else
-			espObj.ArrowInner.Visible=false; espObj.ArrowOutline.Visible=false
-			espObj.ArrowName.Visible=false;  espObj.ArrowDist.Visible=false
-		end
-	else
-		if espObj.ArrowInner then
-			espObj.ArrowInner.Visible=false; espObj.ArrowOutline.Visible=false
-			espObj.ArrowName.Visible=false;  espObj.ArrowDist.Visible=false
-		end
-	end
+			else Widgets.noArrows(espObj) end
+		else Widgets.noArrows(espObj) end
+	else Widgets.noArrows(espObj) end
 
-	if not onScreen or not position or not size then
-		Bones.hide(espObj)
-		if espObj.Filling then FillFX.hide(espObj);espObj.Filling=false end
-		espObj.Container.Visible = false
-		return
-	end
-
-	espObj.Container.Visible = true
-	espObj.Container.ZIndex  = nonHuman and 1 or 10
-	if GetCfg("Names") then espObj.Text.Text = name end
-
-	local textOutlineStyle = GetCfg("TextOutlineStyle")
-	if GetCfg("TextOutline") == false then textOutlineStyle = "None" end
-	local textOutlineColor = GetCfg("TextOutlineColor") or GetCfg("Outlines.Color")
-
-	local t        = GetCfg("BoxThickness")
-	local o        = GetCfg("Outlines.Thickness")
-	local textSize = GetCfg("TextSize")
-	local fontName = GetCfg("Font")
-	local fontObj  = _fontMap[fontName] or Enum.Font.Code
-	local fontLoaded = ESPFonts.Loaded[fontName]
-	local boxColor = GetCfg("BoxColor")
-
-	espObj.Text.TextSize=textSize; espObj.Text.Font=fontObj
-	if espObj.NameSize ~= textSize then
-		espObj.NameSize=textSize; espObj.Text.Size=UDim2.new(0,100,0,textSize)
-	end
-	if fontLoaded then espObj.Text.FontFace=fontLoaded end
-	TextFX.draw(espObj, os.clock(), GetCfg("Names"), not isCheap and GetCfg("Distance.Enabled"), textOutlineStyle, textOutlineColor)
-
-	do
-		local distFont=GetCfg("Distance.Font"); local distFontObj=_fontMap[distFont] or Enum.Font.Code
-		local distSize=GetCfg("Distance.TextSize") or textSize
-		if espObj.DistSize ~= distSize then
-			espObj.DistSize=distSize; espObj.DistanceText.Size=UDim2.new(0,100,0,distSize)
-		end
-		espObj.DistanceText.TextSize=distSize; espObj.DistanceText.Font=distFontObj
-		if ESPFonts.Loaded[distFont] then espObj.DistanceText.FontFace=ESPFonts.Loaded[distFont] end
-	end
-	do
-		local wepFont=GetCfg("Weapon.Font"); local wepFontObj=_fontMap[wepFont] or Enum.Font.Code
-		espObj.WeaponText.TextSize=GetCfg("Weapon.TextSize") or textSize
-		espObj.WeaponText.TextColor3=GetCfg("Weapon.Color"); espObj.WeaponText.Font=wepFontObj
-		if ESPFonts.Loaded[wepFont] then espObj.WeaponText.FontFace=ESPFonts.Loaded[wepFont] end
-		ApplyTextOutline(espObj.WeaponText, GetCfg("Weapon.OutlineStyle") or textOutlineStyle, textOutlineColor)
-	end
-
-	local px,py = math.floor(position.X), math.floor(position.Y)
-	local sx,sy = math.floor(size.X),     math.floor(size.Y)
-	local x,y   = math.floor(px-sx/2),    math.floor(py-sy/2)
-
-	local health,maxHealth,healthPercent = 100,100,1
-	if humanoid then
-		health=humanoid.Health; maxHealth=humanoid.MaxHealth
-		healthPercent=math.clamp(health/maxHealth,0,1)
-	end
-
+    if not onScreen or not position or not size then Widgets.hideHUD(espObj);return end
+    local dirty=espObj.Dirty or espObj.Stamp~=_configVersion or espObj.Override~=configOverride
+        or espObj.Cheap~=isCheap or espObj.FontRev~=fontRevision or espObj.Subject~=instance
+    if dirty then
+        HUD.prepare(espObj,isCheap)
+        espObj.Container.ZIndex=nonHuman and 1 or 10
+        espObj.Subject=instance;espObj.Dirty=false
+    end
+    if not espObj.Showing then espObj.Container.Visible=true;espObj.Showing=true end
+    local px,py=math.floor(position.X),math.floor(position.Y)
+    local sx,sy=math.floor(size.X),math.floor(size.Y)
+    local x,y=math.floor(px-sx/2),math.floor(py-sy/2)
+    local resized=dirty or espObj.SX~=sx or espObj.SY~=sy
+    local moved=resized or espObj.PX~=px or espObj.PY~=py
+    espObj.PX,espObj.PY,espObj.SX,espObj.SY=px,py,sx,sy
+    if moved and espObj.Boxes then
+        BoxRenderer.draw(espObj,x,y,sx,sy,espObj.BoxThickness,espObj.BoxColor)
+    end
+    if espObj.GlowOn then
+        local g=espObj.Glow
+        if math.min(sx,sy)>=20 then
+            if moved then g.Position=UDim2.fromOffset(x-23,y-23) end
+            if resized then g.Size=UDim2.fromOffset(sx+46,sy+46) end
+            if dirty then g.ImageColor3=GetCfg('GlowColor') end
+            if not g.Visible then g.Visible=true end
+            g.ImageTransparency=math.clamp((GetCfg('GlowTransparency') or .5)+math.sin(_now*3)*.08,0,.95)
+        else Widgets.hide(g) end
+    end
+    if espObj.Fill then
+        if moved then espObj.BoxFill.Position=UDim2.fromOffset(x,y) end
+        if resized then espObj.BoxFill.Size=UDim2.fromOffset(sx,sy) end
+        FillFX.render(espObj,_now,sx,sy,dirty)
+    end
+    if dirty or espObj.Names or espObj.Dist then
+        TextFX.draw(espObj,_now,espObj.Names,espObj.Dist,espObj.Style,espObj.Edge)
+    end
+    local hpOn=espObj.HP and humanoid~=nil
+    local health,maxHealth,healthPercent=100,100,1
+    if hpOn then
+        health=humanoid.Health;maxHealth=math.max(humanoid.MaxHealth,.0001)
+        healthPercent=math.clamp(health/maxHealth,0,1)
+    end
+    local healthDirty=dirty or espObj.LastHP~=health or espObj.LastMax~=maxHealth or espObj.HPOn~=hpOn
+    espObj.LastHP,espObj.LastMax,espObj.HPOn=health,maxHealth,hpOn
 	local topOffset,bottomOffset,leftOffset,rightOffset = 0,0,0,0
-	if GetCfg("HealthBar.Enabled") and instance:IsA("Model") and humanoid then
+	if hpOn and (espObj.Names or espObj.Dist or espObj.Flags or espObj.Weapon) then
 		local hpPos     = GetCfg("HealthBar.Position")
 		local thickness = GetCfg("HealthBar.Width")+2+GetCfg("HealthBar.SideGap")
 		local textExtra = (GetCfg("HealthBar.ShowText") and health < maxHealth) and 20 or 0
@@ -2055,115 +2171,22 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		elseif hpPos=="Right"  then rightOffset  = thickness+textExtra end
 	end
 
-	if isCheap then
-		Bones.hide(espObj); FillFX.hide(espObj); BoxRenderer.hide(espObj); espObj.Glow.Visible=false
-		espObj.HealthBarOutline.Visible=false; espObj.HealthText.Visible=false; espObj.WeaponText.Visible=false
-		for _, l in ipairs(espObj.FlagLabels) do l.Visible=false end
-		local distUnit=GetCfg("Distance.Unit")
-		local distVal=(distUnit=="Meters") and math.floor(distanceStuds/GetCfg("Distance.StudsPerMeter")) or math.floor(distanceStuds)
-		espObj.Text.Text=name.." "..distVal..GetCfg("Distance.Ending")
-		espObj.Text.Position=UDim2.new(0,px-50,0,py-(textSize/2))
-		espObj.Text.Visible=GetCfg("Names"); espObj.DistanceText.Visible=false
-		return
-	end
 
-	local boxesEnabled=GetCfg("Boxes")
-	BoxRenderer.draw(espObj,x,y,sx,sy,t,boxColor)
-	local _glowMinDim = math.min(sx,sy)
-	if ESPConfig.Glow and boxesEnabled and _glowMinDim >= 20 then
-		local glowPad=23; local pulse=math.sin(_now*3)*0.08
-		espObj.Glow.Position=UDim2.new(0,x-glowPad,0,y-glowPad)
-		espObj.Glow.Size=UDim2.new(0,sx+glowPad*2,0,sy+glowPad*2)
-		espObj.Glow.ImageColor3=ESPConfig.GlowColor; espObj.Glow.Visible=true
-		espObj.Glow.ImageTransparency=math.clamp((ESPConfig.GlowTransparency or 0.5)+pulse,0,0.95)
-	else espObj.Glow.Visible=false end
-
-	-- Animated fill, independent of the outline style.
-	if boxesEnabled and GetCfg("BoxFill.Enabled") then
-		espObj.BoxFill.Position=UDim2.new(0,x,0,y)
-		espObj.BoxFill.Size=UDim2.new(0,sx,0,sy)
-	end
-	FillFX.render(espObj,os.clock(),sx,sy,false)
-
-	-- Name tags (reuse module-level tables)
-	local nameY    = y - textSize - (GetCfg("TextGap") or 0) - topOffset
-	local teamOwner = instance:IsA("Model") and playerOwner or nil
-	table.clear(_leftTags); table.clear(_rightTags)
-
-	if GetCfg("TeamIndicator.Enabled") and teamOwner and teamOwner.Team then
-		local teamTag = GetTeamTag(
-			teamOwner,
-			GetCfg("TeamIndicator.Compact"),
-			GetCfg("TeamIndicator.UseTeamColor"),
-			GetCfg("TeamIndicator.Color")
-		)
-		if teamTag then
-			if GetCfg("TeamIndicator.Position")=="Left" then table.insert(_leftTags,teamTag)
-			else table.insert(_rightTags,teamTag) end
-		end
-	end
-
-	local isFriendly = false
-	if teamOwner and GetCfg("FriendlyIndicator.Enabled") then
-		if GetCfg("FriendlyIndicator.CheckTeam") and LocalPlayer.Team ~= nil and teamOwner.Team == LocalPlayer.Team then
-			isFriendly = true
-		end
-		if not isFriendly and GetCfg("FriendlyIndicator.CheckFriends") then
-			local ok, result = pcall(function() return LocalPlayer:IsFriendsWith(teamOwner.UserId) end)
-			if ok and result then isFriendly=true end
-		end
-	end
-
-	if isFriendly then
-		local friendlyTag=string.format('<font color="%s">%s</font>',ColorToHex(GetCfg("FriendlyIndicator.Color")),GetCfg("FriendlyIndicator.Text"))
-		if GetCfg("FriendlyIndicator.Position")=="Left" then table.insert(_leftTags,friendlyTag)
-		else table.insert(_rightTags,friendlyTag) end
-	end
-
-	local finalNameText = name
-	if #_leftTags > 0  then finalNameText = table.concat(_leftTags," ").." "..finalNameText end
-	if #_rightTags > 0 then finalNameText = finalNameText.." "..table.concat(_rightTags," ") end
-
-	if GetCfg("Names") then
-		espObj.Text.Text=finalNameText; espObj.Text.Position=UDim2.new(0,px-50,0,nameY); espObj.Text.Visible=true
-	else espObj.Text.Visible=false end
-
-	local distGap=GetCfg("Distance.Gap") or 0
-	local currentBottomY=y+sy+distGap+bottomOffset
-	if GetCfg("Distance.Enabled") then
-		espObj.DistanceText.Visible=true; espObj.DistanceText.Position=UDim2.new(0,px-50,0,currentBottomY)
-		local distUnit=GetCfg("Distance.Unit")
-		local distVal=(distUnit=="Meters") and math.floor(distanceStuds/GetCfg("Distance.StudsPerMeter")) or math.floor(distanceStuds)
-		espObj.DistanceText.Text=distVal..GetCfg("Distance.Ending")
-		currentBottomY=currentBottomY+(GetCfg("Distance.TextSize") or textSize)+(GetCfg("Weapon.Gap") or 0)
-	else espObj.DistanceText.Visible=false end
-
-	-- Weapon
-	if GetCfg("Weapon.Enabled") then
-		local weaponName=nil
-		local holding=instance:FindFirstChild("Holding")
-		if holding then
-			if holding:IsA("ValueBase") then if holding.Value then weaponName=tostring(holding.Value) end
-			else weaponName=holding.Name end
-		end
-		if (not weaponName or weaponName=="" or weaponName=="nil") and GetCfg("Weapon.UseToolFallback") then
-			local tool=instance:FindFirstChildWhichIsA("Tool"); if tool then weaponName=tool.Name end
-		end
-		if weaponName and weaponName ~= "" and weaponName ~= "nil" then
-			espObj.WeaponText.Visible=true; espObj.WeaponText.Text=weaponName
-			espObj.WeaponText.Position=UDim2.new(0,px-50,0,currentBottomY)
-		else espObj.WeaponText.Visible=false end
-	else espObj.WeaponText.Visible=false end
-
+    if espObj.Names or espObj.Dist or espObj.Weapon then
+        HUD.info(espObj,instance,playerOwner,name,distanceStuds,_now,moved or healthDirty,px,py,y,sy,topOffset,bottomOffset)
+    end
+    if (moved or healthDirty) and espObj.HealthBarOutline then
+        local o=espObj.Arm
+        local textOutlineColor=espObj.Edge
 	-- HealthBar
-	if GetCfg("HealthBar.Enabled") and instance:IsA("Model") and humanoid then
+	if hpOn then
 		local hpPos=GetCfg("HealthBar.Position"); local isHorizontal=(hpPos=="Top" or hpPos=="Bottom")
 		local hpWidth=GetCfg("HealthBar.Width"); local hpSideGap=GetCfg("HealthBar.SideGap")
 		local hpTextFollowBar=GetCfg("HealthBar.TextFollowBar")
 		local hpOutlineStyle=GetCfg("HealthBar.Outline.Style")
 		if GetCfg("HealthBar.Outline.Enabled")==false then hpOutlineStyle="None" end
-		espObj.HealthBarOutline.Visible=hpOutlineStyle ~= "None"
-		espObj.HealthBarOutline.BackgroundTransparency=0
+		espObj.HealthBarOutline.Visible=true
+		espObj.HealthBarOutline.BackgroundTransparency=hpOutlineStyle=="None" and 1 or 0
 		espObj.HealthBarOutline.BackgroundColor3=GetCfg("HealthBar.Outline.Color")
 		local barWidth
 		if isHorizontal then
@@ -2187,7 +2210,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		local showText=GetCfg("HealthBar.ShowText")
 		if GetCfg("HealthBar.HideWhenFullHP") and health>=maxHealth then showText=false end
 		local followColorText=showText and GetCfg("HealthBar.FollowGradientColorText")
-		local healthColor=Color3.fromHSV(healthPercent*0.3,1,1)
+		local healthColor
 
 		espObj.HealthGradient.Enabled = gradientEnabled
 		if gradientEnabled then
@@ -2202,14 +2225,12 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					healthColor=GetCfg("HealthBar.Gradient.Color2"):Lerp(GetCfg("HealthBar.Gradient.Color3"),ratio)
 				end
 			end
-		else espObj.HealthBar.BackgroundColor3=healthColor end
+		else healthColor=Color3.fromHSV(healthPercent*0.3,1,1);espObj.HealthBar.BackgroundColor3=healthColor end
 
 		if showText then
-			espObj.HealthText.Visible=true; espObj.HealthText.Text=math.floor(health)
+			espObj.HealthText.Visible=true; espObj.HealthText.Text=tostring(math.floor(health))
 			espObj.HealthText.TextSize=GetCfg("HealthBar.TextSize")
-			local hpFont=GetCfg("HealthBar.Font"); local hpFontObj=_fontMap[hpFont] or Enum.Font.Code
-			espObj.HealthText.Font=hpFontObj
-			if ESPFonts.Loaded[hpFont] then espObj.HealthText.FontFace=ESPFonts.Loaded[hpFont] end
+			if dirty then setFont(espObj.HealthText,GetCfg("HealthBar.Font")) end
 			espObj.HealthText.TextColor3=followColorText and healthColor or GetCfg("TextColor")
 			ApplyTextOutline(espObj.HealthText, hpOutlineStyle, textOutlineColor)
 
@@ -2228,51 +2249,13 @@ local UpdateESPObj = LPHNoVirtualize(function(
 				local textY=hpTextFollowBar and barTopY or y
 				espObj.HealthText.Position=UDim2.new(0,textX,0,textY)
 			end
-		else espObj.HealthText.Visible=false end
-	else espObj.HealthBarOutline.Visible=false; espObj.HealthText.Visible=false end
+		else Widgets.hide(espObj.HealthText) end
+	else Widgets.hide(espObj.HealthBarOutline);Widgets.hide(espObj.HealthText) end
 
-	-- Flags
-	for _, label in ipairs(espObj.FlagLabels) do label.Visible=false end
-	if GetCfg("Flags.Enabled") and instance:IsA("Model") and not noStatus and humanoid then
-		local state=humanoid:GetState()
-		local isMoving=humanoid.MoveDirection.Magnitude>0
-		local isJumping=(state==Enum.HumanoidStateType.Jumping or state==Enum.HumanoidStateType.FallingDown or state==Enum.HumanoidStateType.Freefall)
-		local isSwimming=state==Enum.HumanoidStateType.Swimming
-		local fOptMoving=GetCfg("Flags.Options.Moving"); local fOptJumping=GetCfg("Flags.Options.Jumping")
-		local fOptSwimming=GetCfg("Flags.Options.Swimming"); local fOptIdle=GetCfg("Flags.Options.Idle")
-		local fColMoving=GetCfg("Flags.Colors.Moving"); local fColJumping=GetCfg("Flags.Colors.Jumping")
-		local fColSwimming=GetCfg("Flags.Colors.Swimming"); local fColIdle=GetCfg("Flags.Colors.Idle")
-		local flagFont=GetCfg("Flags.Font"); local flagTextSize=GetCfg("Flags.TextSize")
-		local flagTextGap=GetCfg("Flags.TextGap"); local flagGap=GetCfg("Flags.Gap") or 2
-		local flagSideGap=GetCfg("Flags.SideGap"); local flagPosition=GetCfg("Flags.Position")
-		-- reuse a local flags table each call (small, so ok)
-		local flags={}
-		if isMoving and isJumping and fOptMoving and fOptJumping then table.insert(flags,{text="Moving & Jumping",color=fColMoving})
-		elseif isJumping and fOptJumping then table.insert(flags,{text="Jumping",color=fColJumping})
-		elseif isMoving and fOptMoving   then table.insert(flags,{text="Moving", color=fColMoving})
-		elseif isSwimming and fOptSwimming then table.insert(flags,{text="Swimming",color=fColSwimming})
-		elseif fOptIdle then table.insert(flags,{text="Idle",color=fColIdle}) end
 
-		local isRight=flagPosition=="Right"
-		local fx=isRight and (x+sx+flagSideGap+rightOffset) or (x-100-flagSideGap-leftOffset)
-		local fy=y-flagGap
-		if flagFont=="Smallest Pixel-7" then fy=fy-3 end
-		local flagsFontObj=_fontMap[flagFont] or Enum.Font.Code; local flagsFontLoaded=ESPFonts.Loaded[flagFont]
-		local flagOutlineStyle=GetCfg("Flags.OutlineStyle") or textOutlineStyle
-		for i, data in ipairs(flags) do
-			local label=espObj.FlagLabels[i]
-			if label then
-				label.Visible=true; label.Text=data.text; label.TextColor3=data.color
-				label.Font=flagsFontObj; if flagsFontLoaded then label.FontFace=flagsFontLoaded end
-				label.TextSize=flagTextSize
-				label.TextXAlignment=isRight and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right
-				label.Position=UDim2.new(0,fx,0,fy+(i-1)*(flagTextSize+flagTextGap))
-				ApplyTextOutline(label,flagOutlineStyle,textOutlineColor)
-			end
-		end
-	end
-
-	Bones.render(espObj,instance,Camera)
+    end
+    if espObj.Flags then HUD.flag(espObj,not noStatus and humanoid or nil,_now,moved or healthDirty,x,y,sx,leftOffset,rightOffset) end
+    if espObj.BonesOn and not espObj.WaitForBones then Bones.render(espObj,instance,Camera) end
 end)
 
 -- ─── Bounding box ────────────────────────────────────────────────────────────
@@ -2390,8 +2373,10 @@ local function CheckBlockNames(inst, blockList)
 end
 
 -- ─── Directory dirty flag (avoids rescanning every 1s unconditionally) ───────
-local _directoryDirty = true
-local function MarkDirectoryDirty() _directoryDirty=true end
+local _directoryDirty=true
+local function MarkDirectoryDirty()
+    if ESPConfig.Enabled then _directoryDirty=true end
+end
 -- Connections follow :Load() / :Unload() below.
 
 -- ─── ScanDirectories (fixed — no self-recursion, no stray `now` ref) ─────────
@@ -2404,13 +2389,14 @@ local ScanDirectories = LPHNoVirtualize(function()
 			if player.Character then
 				local humanoid=player.Character:FindFirstChild("Humanoid")
 				if humanoid and humanoid.Health>0 then
-					newTracked[player.Character]={name=player.Name,Cheap=false}
+					newTracked[player.Character]={name=player.Name,Cheap=false,Owner=player}
 				end
 			end
 		end
 	end
 
 	for key, config in pairs(ESPConfig.Directories) do
+		if type(config)=="table" and config.Enabled==false then continue end
 		local displayName=nil
 		if type(config)=="table" and config.DisplayName and config.DisplayName~="" then displayName=config.DisplayName
 		elseif type(key)=="string" then displayName=key end
@@ -2463,21 +2449,24 @@ local ScanDirectories = LPHNoVirtualize(function()
 	for inst, data in pairs(newTracked) do
 		if not TrackedInstances[inst] then
 			local entry={
-				espObj=CreateESPObj(data.name), name=data.name, Cheap=data.Cheap,
+				espObj=nil, Owner=data.Owner, IsModel=inst:IsA("Model"), Dirty=true, name=data.name, Cheap=data.Cheap,
 				NonHuman=data.NonHuman, NoStatus=data.NoStatus, Config=data.Config,
 				PartsList=nil, PartsListDirty=true, Corners=table.create(8), ChildConnections={},
 			}
 			if inst:IsA("Model") then
 				entry.ChildConnections[1]=inst.ChildAdded:Connect(function()
-					local t=TrackedInstances[inst]; if t then t.PartsListDirty=true end
+					local t=TrackedInstances[inst]; if t then t.PartsListDirty=true;t.Dirty=true;if t.espObj then t.espObj.DirtyRig=true end end
 				end)
 				entry.ChildConnections[2]=inst.ChildRemoved:Connect(function()
-					local t=TrackedInstances[inst]; if t then t.PartsListDirty=true end
+					local t=TrackedInstances[inst]; if t then t.PartsListDirty=true;t.Dirty=true;if t.espObj then t.espObj.DirtyRig=true end end
 				end)
 			end
 			TrackedInstances[inst]=entry
 		else
-			TrackedInstances[inst].name=data.name; TrackedInstances[inst].Cheap=data.Cheap
+			local existing=TrackedInstances[inst]
+            existing.Owner=data.Owner
+            if existing.NonHuman~=data.NonHuman then existing.Dirty=true end
+            existing.name=data.name;existing.Cheap=data.Cheap
 			TrackedInstances[inst].NonHuman=data.NonHuman; TrackedInstances[inst].NoStatus=data.NoStatus
 			TrackedInstances[inst].Config=data.Config
 		end
@@ -2486,99 +2475,136 @@ local ScanDirectories = LPHNoVirtualize(function()
 	for inst, data in pairs(TrackedInstances) do
 		if not newTracked[inst] or not inst.Parent then
 			if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
-			data.espObj:Destroy(); TrackedInstances[inst]=nil
+			if data.espObj then data.espObj:Destroy() end;TrackedInstances[inst]=nil
 		end
 	end
 end)
 
--- ─── Runtime loop ────────────────────────────────────────────────────────────
-local lastScan      = 0
-local lastRender    = 0
-local lastFontRetry = 0
-local sleeping = false
-local _disabledChamsConfig = { Chams = { Enabled = false } }
-
-local SCAN_INTERVAL_CLEAN = 3
-local SCAN_INTERVAL_DIRTY = 0.2
-
-local function RuntimeStep()
-	ShaderBridge.sync()
-	BeginConfigCacheFrame()
-	TextFX.previewStep(os.clock())
-
-	if not ESPConfig.Enabled then
-		if sleeping then return end
-		sleeping=true
-		for inst, data in pairs(TrackedInstances) do
-			if data.espObj then
-				UpdateESPObj(data.espObj,nil,nil,"",0,inst,nil,data.Cheap,data.NonHuman,data.NoStatus,_disabledChamsConfig,false)
-			end
-		end
-		return
-	end
-
-	if sleeping then sleeping=false;lastScan=0;_directoryDirty=true end
-	Camera=Workspace.CurrentCamera
-	if not Camera then
-		for _,data in pairs(TrackedInstances) do data.espObj.Container.Visible=false end
-		return
-	end
-	local now = tick()
-
-	if FontsStillLoading and now-lastFontRetry > 5 then
-		lastFontRetry=now; AttemptLoadFonts()
-	end
-
-	if ESPConfig.LimitFPS and ESPConfig.LimitFPS > 0 then
-		if now-lastRender < (1/ESPConfig.LimitFPS) then return end
-		lastRender=now
-	end
-
-	-- Dirty-flag-driven scan (3s passive, 0.2s when workspace changes)
-	local scanInterval = _directoryDirty and SCAN_INTERVAL_DIRTY or SCAN_INTERVAL_CLEAN
-	if now-lastScan > scanInterval then
-		lastScan=now; _directoryDirty=false
-		ScanDirectories()
-	end
-
-	for inst, data in pairs(TrackedInstances) do
-		if not inst or not inst.Parent then
-			if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
-			data.espObj:Destroy(); TrackedInstances[inst]=nil; continue
-		end
-
-		-- Resolve humanoid once here, pass it down — no double FindFirstChild
-		local humanoid = not data.NonHuman and inst:FindFirstChild("Humanoid") or nil
-		if humanoid and humanoid.Health<=0 then
-			if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
-			data.espObj:Destroy(); TrackedInstances[inst]=nil; continue
-		end
-
-		local rootPart = inst:IsA("Model")
-			and (inst.PrimaryPart or inst:FindFirstChild("HumanoidRootPart") or inst:FindFirstChildWhichIsA("BasePart"))
-			or (inst:IsA("BasePart") and inst)
-
-		if rootPart then
-			local onscreen,pos2d,size2d = Get2DBoundingBox(inst,data)
-			local distanceStuds = (Camera.CFrame.Position-rootPart.Position).Magnitude
-			UpdateESPObj(
-				data.espObj, pos2d, size2d, data.name, distanceStuds,
-				inst, humanoid,    -- pass resolved humanoid
-				data.Cheap, data.NonHuman, data.NoStatus, data.Config, onscreen
-			)
-		else
-			UpdateESPObj(
-				data.espObj, nil, nil, data.name, 0,
-				inst, humanoid,
-				data.Cheap, data.NonHuman, data.NoStatus, data.Config, false
-			)
-		end
-	end
+-- Display-synchronous positions. Cosmetics use elapsed time, never frame count.
+-- Scene scanning, object construction and rendering have separate schedules.
+local sleeping=true
+local lastScan,scanDue,carry,lastCap=0,0,0,0
+local frameStats={Draws=0,Visible=0,Tracked=0,Pending=0,TimeMs=0}
+local function desired(c)
+    return c.Boxes or c.Names or c.Distance.Enabled or c.Weapon.Enabled or c.HealthBar.Enabled
+        or c.Flags.Enabled or c.Skeleton.Enabled or c.OffScreenArrows.Enabled
+        or (c.Chams.Enabled and c.Chams.Type~='Shader') or next(c.Directories)~=nil
+end
+local function quiet()
+    if sleeping then return end
+    sleeping=true;carry=0
+    if ScreenGui then ScreenGui.Enabled=false end
+    for _,data in pairs(TrackedInstances) do
+        if data.espObj then Widgets.hideAll(data.espObj) end
+    end
+    frameStats.Visible=0;frameStats.Tracked=0;frameStats.Pending=0;frameStats.TimeMs=0
+end
+local function drop(inst,data)
+    if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
+    if data.espObj then data.espObj:Destroy() end
+    TrackedInstances[inst]=nil
+end
+local function resolveRig(inst,data)
+    if data.Dirty or not data.Root or not data.Root.Parent or (data.Hum and not data.Hum.Parent) then
+        data.Dirty=false
+        if data.IsModel then
+            data.Hum=not data.NonHuman and inst:FindFirstChild('Humanoid') or nil
+            data.Root=inst:FindFirstChild('HumanoidRootPart') or inst:FindFirstChild('Torso') or inst.PrimaryPart or inst:FindFirstChildWhichIsA('BasePart')
+        else data.Root=inst end
+    end
+end
+local function updateTarget(inst,data,cam,origin,now,canCreate)
+    if not inst.Parent then drop(inst,data);return false,false end
+    resolveRig(inst,data)
+    local hum,root=data.Hum,data.Root
+    if hum and hum.Health<=0 then drop(inst,data);return false,false end
+    local obj=data.espObj
+    if not root then if obj then Widgets.hideAll(obj) end;return false,false end
+    local screen,on=cam:WorldToViewportPoint(root.Position)
+    local side=data.Config
+    local legacy=(ESPConfig.Chams.Enabled and ESPConfig.Chams.Type~='Shader') or (side and side.Chams and side.Chams.Enabled)
+    local arrow=ESPConfig.OffScreenArrows.Enabled or (side and side.OffScreenArrows and side.OffScreenArrows.Enabled)
+    if not on and not arrow and not legacy and not (obj and obj.LegacyKind) then
+        if obj and obj.Showing then Widgets.hideHUD(obj) end
+        if obj and obj.ArrowInner then Widgets.noArrows(obj) end
+        return false,false
+    end
+    if not obj then
+        if not canCreate then return false,true end
+        obj=CreateESPObj(data.name);data.espObj=obj
+    end
+    local pos,size
+    if on then
+        if not side and data.IsModel and hum and not ESPConfig.DynamicBoxes then
+            -- Reuse the original two world offsets, width and centre math. All validation
+            -- comes from the same camera sample as the initial viewport test.
+            local rig=hum.RigType==Enum.HumanoidRigType.R6
+            local p=root.Position
+            local a=cam:WorldToViewportPoint(p+Vector3.new(0,rig and 2.8 or 3,0))
+            local z=cam:WorldToViewportPoint(p-Vector3.new(0,rig and 3 or 3.5,0))
+            local height=math.abs(a.Y-z.Y)
+            pos=Vector2.new(screen.X,(a.Y+z.Y)*.5);size=Vector2.new(height*.65,height)
+        else
+            on,pos,size=Get2DBoundingBox(inst,data)
+        end
+    end
+    local distance=0
+    if side or data.Cheap or ESPConfig.Distance.Enabled or arrow then distance=(origin-root.Position).Magnitude end
+    -- If skeleton is switched on after the HUD already exists, spread its cold
+    -- allocation over several frames without pausing the rest of that HUD.
+    local cold=on and not side and not data.Cheap and data.IsModel and ESPConfig.Skeleton.Enabled
+        and (not obj.Bones or (ESPConfig.Skeleton.Outline and not obj.BoneOutlines[1]))
+    obj.WaitForBones=cold and not canCreate
+    UpdateESPObj(obj,pos,size,data.name,distance,inst,hum,data.Cheap,data.NonHuman,data.NoStatus,side,on,data.Owner,root,screen,now)
+    return on,obj.WaitForBones==true,cold and canCreate and obj.ActiveBones and obj.ActiveBones>0
+end
+local function RuntimeStep(dt)
+    if not ScreenGui then return end
+    local now=os.clock()
+    if ESPConfig.Chams.Enabled or ShaderBridge.active then ShaderBridge.sync() end
+    if TextFX.hasView then
+        BeginConfigCacheFrame()
+        TextFX.previewStep(now)
+    end
+    if not ESPConfig.Enabled or not desired(ESPConfig) then quiet();return end
+    local cap=tonumber(ESPConfig.LimitFPS) or 0
+    if not sleeping and cap>0 and cap==lastCap and dt and dt>0 then
+        local period=1/cap
+        carry+=dt
+        if carry+1e-7<period then return end
+        -- Keep fractional time left over at 120/144 Hz. Do not drop to 60 for a 90 cap.
+        carry=math.max(0,carry-math.floor((carry+1e-7)/period)*period)
+    else carry=0 end
+    lastCap=cap
+    Camera=Workspace.CurrentCamera
+    if not Camera then quiet();return end
+    if sleeping then sleeping=false;ScreenGui.Enabled=true;scanDue=0 end
+    if now>=scanDue or (_directoryDirty and now-lastScan>=.12) then
+        ScanDirectories();lastScan=now;scanDue=now+2;_directoryDirty=false
+    end
+    local origin=Camera.CFrame.Position
+    local shown,tracked,pending,built=0,0,0,0
+    local maxNew=math.clamp(tonumber(ESPConfig.BuildPerFrame) or 3,1,64)
+    for inst,data in pairs(TrackedInstances) do
+        tracked+=1
+        local had=data.espObj~=nil
+        local visible,queue,bonesBuilt=updateTarget(inst,data,Camera,origin,now,built<maxNew)
+        if visible then shown+=1 end
+        if queue then pending+=1 end
+        if bonesBuilt or (not had and data.espObj) then built+=1 end
+    end
+    BeginConfigCacheFrame()
+    frameStats.Draws+=1;frameStats.Tracked=tracked;frameStats.Visible=shown;frameStats.Pending=pending
+    frameStats.TimeMs=(os.clock()-now)*1000
+end
+function XoneScriptKESP:GetRenderStats()
+    return table.clone(frameStats)
 end
 
 -- ─── XoneScriptKESP API ─────────────────────────────────────────────────────────────────
 function XoneScriptKESP:Unload()
 	ShaderBridge.reset()
+    table.clear(_teamTagCache);table.clear(_friends)
 	TextFX.unbind()
 	if directoryAdded then directoryAdded:Disconnect();directoryAdded=nil end
 	if directoryRemoved then directoryRemoved:Disconnect();directoryRemoved=nil end
@@ -2605,16 +2631,15 @@ function XoneScriptKESP:Load(config)
 	ESPConfig=DeepMerge(DeepCopy(DefaultESPConfig), config or {})
 	InvalidateConfigCache()   -- flush cache on full reload
 	EnsureRootInstances()
-	lastScan=0; lastRender=0; _directoryDirty=true;sleeping=false
+	lastScan=0;scanDue=0;carry=0;lastCap=0;_directoryDirty=true;sleeping=true
+    frameStats={Draws=0,Visible=0,Tracked=0,Pending=0,TimeMs=0}
 
 	PlayerRemovingConnection=Players.PlayerRemoving:Connect(function(player)
-		for inst, data in pairs(TrackedInstances) do
-			if Players:GetPlayerFromCharacter(inst)==player then
-				if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
-				data.espObj:Destroy(); TrackedInstances[inst]=nil
-			end
-		end
-	end)
+        _teamTagCache[player]=nil;_friends[player]=nil
+        for inst,data in pairs(TrackedInstances) do
+            if data.Owner==player or inst==player.Character then drop(inst,data) end
+        end
+    end)
 
 	InputBeganConnection=UserInputService.InputBegan:Connect(function(input,gpe)
 		if not gpe and ESPConfig.Keybind.Enabled and input.KeyCode==ESPConfig.Keybind.Key then
@@ -2626,14 +2651,19 @@ function XoneScriptKESP:Load(config)
 	directoryRemoved=Workspace.ChildRemoved:Connect(MarkDirectoryDirty)
 	ownedLoop=RunService.RenderStepped:Connect(RuntimeStep)
 	getgenv().XoneScriptKESP_Loop=ownedLoop
-	if ESPConfig.Enabled then ScanDirectories() end
 	ShaderBridge.sync()
 	return self
 end
 
 function XoneScriptKESP:GetConfig() return ESPConfig end
 function XoneScriptKESP:InvalidateCache()
-	InvalidateConfigCache()
+    if not ScreenGui then return end
+    if not ESPConfig.Enabled or not desired(ESPConfig) then quiet() end
+    if ESPConfig.Enabled and (ESPConfig.DynamicBoxes or next(ESPConfig.Directories)~=nil) then
+        for _,data in pairs(TrackedInstances) do data.PartsListDirty=true end
+    end
+    _directoryDirty=true
+    InvalidateConfigCache()
 	ShaderBridge.sync()
 	BeginConfigCacheFrame()
 	TextFX.previewStep(os.clock(), true)
