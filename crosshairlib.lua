@@ -1,3 +1,4 @@
+-- XoneScriptK | Crosshair
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
@@ -5,8 +6,8 @@ local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local Mouse = LocalPlayer:GetMouse()
 
-local AxiomCrosshair = {}
-AxiomCrosshair.__index = AxiomCrosshair
+local XoneScriptKCrosshair = { Brand = "XoneScriptK", Name = "XoneScriptKCrosshair", Version = "0.3CQ" }
+XoneScriptKCrosshair.__index = XoneScriptKCrosshair
 
 local DEFAULT_CONFIG = {
 	Enabled             = false,
@@ -60,13 +61,13 @@ local DEFAULT_CONFIG = {
 	SmoothFollow        = false,
 	SmoothSpeed         = 18,
 
-	Version             = "0.3CQ",
+	Version             = XoneScriptKCrosshair.Version,
 }
 
-print(DEFAULT_CONFIG.Version)
+print("[XoneScriptK] Crosshair v" .. XoneScriptKCrosshair.Version)
 
-function AxiomCrosshair.new(customConfig)
-	local self = setmetatable({}, AxiomCrosshair)
+function XoneScriptKCrosshair.new(customConfig)
+	local self = setmetatable({}, XoneScriptKCrosshair)
 
 	self.Config = {}
 	for k, v in pairs(DEFAULT_CONFIG) do self.Config[k] = v end
@@ -97,11 +98,11 @@ function AxiomCrosshair.new(customConfig)
 	return self
 end
 
-function AxiomCrosshair:_BuildGui()
+function XoneScriptKCrosshair:_BuildGui()
 	if self._screenGui then self._screenGui:Destroy() end
 
 	local gui = Instance.new("ScreenGui")
-	gui.Name            = "AxiomCrosshairGui"
+	gui.Name            = "XoneScriptKCrosshairGui"
 	gui.ResetOnSpawn    = false
 	gui.IgnoreGuiInset  = true
 	gui.DisplayOrder    = 999
@@ -116,7 +117,7 @@ function AxiomCrosshair:_BuildGui()
 	backdrop.Parent                 = gui
 	self._backdrop = backdrop
 
-	-- pivot: this sits ON the cursor and rotates — all arms are children of this
+	-- pivot: all arms rotate together around the center
 	local pivot = Instance.new("Frame")
 	pivot.Name                   = "Pivot"
 	pivot.AnchorPoint            = Vector2.new(0.5, 0.5)
@@ -130,7 +131,7 @@ function AxiomCrosshair:_BuildGui()
 	self:_RebuildLines()
 end
 
-function AxiomCrosshair:_MakeLine(name, w, h)
+function XoneScriptKCrosshair:_MakeLine(name, w, h)
 	local f = Instance.new("Frame")
 	f.Name              = name
 	f.AnchorPoint       = Vector2.new(0.5, 0.5)
@@ -142,11 +143,12 @@ function AxiomCrosshair:_MakeLine(name, w, h)
 	return f
 end
 
-function AxiomCrosshair:_RebuildLines()
+function XoneScriptKCrosshair:_RebuildLines()
 	for _, e in pairs(self._elements) do
 		if type(e) == "table" then
 			if e.outline and e.outline.Parent then e.outline:Destroy() end
 			if e.inner and e.inner.Parent then e.inner:Destroy() end
+			if e.frame and e.frame.Parent then e.frame:Destroy() end
 		elseif typeof(e) == "Instance" and e.Parent then
 			e:Destroy()
 		end
@@ -250,14 +252,14 @@ function AxiomCrosshair:_RebuildLines()
 	end
 end
 
-function AxiomCrosshair:_StartLoop()
+function XoneScriptKCrosshair:_StartLoop()
 	local conn = RunService.RenderStepped:Connect(function(dt)
 		self:_Update(dt)
 	end)
 	table.insert(self._connections, conn)
 end
 
-function AxiomCrosshair:_Update(dt)
+function XoneScriptKCrosshair:_Update(dt)
 	local cfg = self.Config
 	if not self._screenGui then return end
 
@@ -271,7 +273,7 @@ function AxiomCrosshair:_Update(dt)
 	local cx = screenSize.X / 2 + cfg.OffsetX
 	local cy = screenSize.Y / 2 + cfg.OffsetY
 
-	-- move pivot dead onto cursor
+	-- Center the pivot with the configured offsets.
 	self._pivot.Position = UDim2.new(0, cx, 0, cy)
 
 	-- spin: rotate the entire pivot
@@ -367,12 +369,12 @@ function AxiomCrosshair:_Update(dt)
 		end
 
 	elseif style == "T-Shape" then
-		if self._elements.Top   then
+		if self._elements.Top then
 			self._elements.Top.inner.Position               = UDim2.new(0, 0, 0, -half)
 			self._elements.Top.inner.BackgroundColor3       = activeColor
 			self._elements.Top.inner.BackgroundTransparency = transp
 		end
-		if self._elements.Left  then
+		if self._elements.Left then
 			self._elements.Left.inner.Position               = UDim2.new(0, -half, 0, 0)
 			self._elements.Left.inner.BackgroundColor3       = activeColor
 			self._elements.Left.inner.BackgroundTransparency = transp
@@ -405,7 +407,7 @@ function AxiomCrosshair:_Update(dt)
 	end
 end
 
-function AxiomCrosshair:OnShoot()
+function XoneScriptKCrosshair:OnShoot()
 	local cfg = self.Config
 	if cfg.ShootSpread and cfg.DynamicSpread then
 		self._currentSpread = math.min(self._currentSpread + cfg.SpreadAmount * 0.5, cfg.SpreadAmount)
@@ -415,7 +417,7 @@ function AxiomCrosshair:OnShoot()
 	end
 end
 
-function AxiomCrosshair:Set(key, value)
+function XoneScriptKCrosshair:Set(key, value)
 	if not self.Config then return end
 	self.Config[key] = value
 	local geometryKeys = { Style = true, OutlineEnabled = true, DotEnabled = true, CircleRadius = true, DotSize = true }
@@ -424,7 +426,7 @@ function AxiomCrosshair:Set(key, value)
 	end
 end
 
-function AxiomCrosshair:SetConfig(tbl)
+function XoneScriptKCrosshair:SetConfig(tbl)
 	local needRebuild   = false
 	local geometryKeys  = { Style = true, OutlineEnabled = true, DotEnabled = true }
 	for k, v in pairs(tbl) do
@@ -434,15 +436,15 @@ function AxiomCrosshair:SetConfig(tbl)
 	if needRebuild then self:_RebuildLines() end
 end
 
-function AxiomCrosshair:SetEnabled(bool)
+function XoneScriptKCrosshair:SetEnabled(bool)
 	if not self.Config then return end
 	self.Config.Enabled = bool
 end
 
-function AxiomCrosshair:Destroy()
+function XoneScriptKCrosshair:Destroy()
 	for _, c in ipairs(self._connections) do c:Disconnect() end
 	if self._screenGui then self._screenGui:Destroy() end
 	UserInputService.MouseIconEnabled = true
 end
 
-return AxiomCrosshair
+return XoneScriptKCrosshair
