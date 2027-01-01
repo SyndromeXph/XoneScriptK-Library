@@ -4655,7 +4655,7 @@ local function createMiniStrip(win,opts,titleLabel,touch)
     local reserve=2*actionW+5
     local root=make('CanvasGroup',gui,{Name='MiniBar',Active=true,Interactable=false,
         Size=offset(232,height),BackgroundColor3=hex('050505'),GroupTransparency=1})
-    local scaleNode=make('UIScale',root,{Scale=1})
+    local scaleNode=make('UIScale',root,{Name='MiniScale',Scale=1})
     local surface=make('Frame',root,{Name='Surface',Position=offset(1,1),Size=rect(1,-2,1,-2),BackgroundColor3=white})
     make('UIGradient',surface,{Rotation=90,Color=NewColorSequence({
         NewColorSequenceKeypoint(0,hex('1F1F1F')),NewColorSequenceKeypoint(.58,hex('151515')),
@@ -4731,15 +4731,19 @@ local function createMiniStrip(win,opts,titleLabel,touch)
         pointer=nil
         if Library._Moving==root then Library._Moving=nil; Library.IsDragging=false end
     end
+    -- Store the drag point as a fraction of the usable rectangle, not the screen.
+    -- This keeps all four margins stable across DPI changes and rotations.
+    local safeX,safeY,travelX,travelY
     local function clamp(x,y)
-        local vp=lastScreen
-        local m=math.min(7,vp.X*.02,vp.Y*.02)
-        return offset(math.round(math.clamp(x,m,math.max(m,vp.X-api.Width-m))),
-            math.round(math.clamp(y,m,math.max(m,vp.Y-api.Height-m))))
+        return offset(math.round(math.clamp(x,safeX,safeX+travelX)),
+            math.round(math.clamp(y,safeY,safeY+travelY)))
     end
     local function remember()
         local p=root.Position
-        positions[lastSlot]=Vector2.new(p.X.Offset/math.max(1,lastScreen.X-api.Width),p.Y.Offset/math.max(1,lastScreen.Y-api.Height))
+        local prior=positions[lastSlot] or Vector2.new(.5,0)
+        local x=travelX>=1 and math.clamp((p.X.Offset-safeX)/travelX,0,1) or prior.X
+        local y=travelY>=1 and math.clamp((p.Y.Offset-safeY)/travelY,0,1) or prior.Y
+        positions[lastSlot]=Vector2.new(x,y)
     end
     local function location()
         local p=win._ActivePage
@@ -4767,11 +4771,16 @@ local function createMiniStrip(win,opts,titleLabel,touch)
         local left=icon.Visible and 46 or 14
         local textWidth=math.clamp(math.ceil(math.max(estimate(title,7.5),estimate(where,5.6)))+8,96,186)
         local width=left+textWidth+reserve+10
-        local uiScale=math.clamp(tonumber(Library._UIScaleValue) or 1,touchSize and 1 or .90,touchSize and 1.35 or 1.75)
-        local target=math.max(.01,math.min(uiScale,(vp.X-16)/width,(vp.Y-16)/height))
-        if vp~=lastScreen or api.Width~=width*target then stop() end
+        -- The strip owns one UIScale. Never multiply it by the main window's
+        -- content fit, mobile style, preview reservation, or temporary fade scale.
+        local requested=tonumber(Library._UIScaleValue) or 1
+        safeX=math.min(7,math.floor(vp.X*.02)); safeY=math.min(7,math.floor(vp.Y*.02))
+        local availableX,availableY=math.max(1,vp.X-2*safeX),math.max(1,vp.Y-2*safeY)
+        local target=math.min(requested,availableX/width,availableY/height)
+        if vp~=lastScreen or api.Width~=width*target or api.Height~=height*target then stop() end
         lastScreen,lastSlot=vp,slot
         api.Width,api.Height=width*target,height*target
+        travelX=math.max(0,availableX-api.Width);travelY=math.max(0,availableY-api.Height)
         root.Size=offset(width,height)
         scaleNode.Scale=target
         caption.Text=title;path.Text=where;path.Visible=where~=''
@@ -4779,14 +4788,12 @@ local function createMiniStrip(win,opts,titleLabel,touch)
         caption.Size=offset(textWidth,18)
         path.Position=rect(0,left,.5,2);path.Size=offset(textWidth,15)
         local pos=positions[slot]
-        local freeX,freeY=vp.X-api.Width,vp.Y-api.Height
-        local x,y=freeX/2,math.min(20,freeY*.15)
         if pos then
-            x,y=pos.X*freeX,pos.Y*freeY
-        elseif touch and x<90 then
-            if freeX>=100 then x=freeX-10 else y=math.max(86,math.floor(vp.Y*.075)+42) end
+            root.Position=clamp(safeX+pos.X*travelX,safeY+pos.Y*travelY)
+        else
+            -- No need to detour around Toggle UI / Lock UI; they are hidden here.
+            root.Position=clamp(safeX+travelX/2,math.min(20,safeY+travelY*.15))
         end
-        root.Position=clamp(x,y)
     end
     -- Share the HUD's resolved image, not a duplicate download or a copy of its text.
     -- Hiding the HUD does not disable the mini logo. Explicit SetIcon(false) does.
@@ -4871,6 +4878,8 @@ local function createMiniStrip(win,opts,titleLabel,touch)
         shown=state
         stop()
         if state then
+            -- Suppress the phone controls before enabling this overlay.
+            Library:_SyncMobileMenuButton()
             gui.Enabled=true
             self:SyncIcon();fit()
             resetRestore();resetClose()
@@ -4880,7 +4889,11 @@ local function createMiniStrip(win,opts,titleLabel,touch)
         end
         root.Interactable=state
         Library:_Motion(root,state and .19 or .12,{GroupTransparency=state and 0 or 1},function()
-            if not shown and gui.Parent then gui.Enabled=false end
+            if not removed and not shown and gui.Parent then
+                gui.Enabled=false
+                -- Restore the original controls only after the last visible frame.
+                Library:_SyncMobileMenuButton()
+            end
         end)
     end
     function api:Destroy()
@@ -7425,7 +7438,7 @@ ApplySettingsContents = function(self)
 			MenuBtnToggle = SecMenu:Toggle({
 				Name = "Floating Menu Button"; Flag = "MobileMenuBtn";
 				Default = Library._MobileMenuButtonEnabled ~= false;
-				Tooltip = "Shows the on-screen Toggle UI / Lock UI buttons";
+				Tooltip = "Shows Toggle UI / Lock UI when the mini bar is not in use";
 				Callback = function(S)
 					Library._MobileMenuButtonEnabled = S;
 					if S and Library.CreateMobileMenuButton then Library:CreateMobileMenuButton() end;
@@ -10496,17 +10509,31 @@ do
     changeMonitor()
     Library:Connection(Workspace:GetPropertyChangedSignal('CurrentCamera'),function() changeMonitor(); screenChanged() end)
     Library:OnUnload(function() if monitorLink then monitorLink:Disconnect() end end)
-	function Library:_SyncMobileMenuButton()
-		local Btn = self.MobileMenuButton;
-		if not (Btn and Btn.Gui) then return end;
-		local Loading = (self._ActiveLoadingCount or 0) > 0;
-		local Ready = self.CurrentlyOpen ~= nil and not Loading and not self.Unloaded;
-        local k=self.MenuKeybind
-        local usable=typeof(k)=='EnumItem' and k.EnumType==Enum.KeyCode and k.Value~=0 and UserInputService.KeyboardEnabled
-        local rescue=not usable and self.CurrentlyOpen and not self.CurrentlyOpen.Visible and not self.CurrentlyOpen.Minimized
-        local show=IsMobilePlatform and self._MobileMenuButtonEnabled~=false
-        Btn.Gui.Enabled=Ready and (show or rescue==true)
-        Btn.Lock.Visible=show
+    function Library:_SyncMobileMenuButton()
+        local buttons=self.MobileMenuButton
+        if not (buttons and buttons.Gui and buttons.Gui.Parent) then return end
+        local active=self.CurrentlyOpen
+        local ready=active~=nil and not active.Destroyed and not self.Unloaded and (self._ActiveLoadingCount or 0)==0
+        -- One shared phone control pair, possibly several independent windows.
+        -- Minimized covers entry; Gui.Enabled also covers the outgoing fade.
+        local occupied=false
+        for _,window in ipairs(self._Windows or {}) do
+            local mini=window.Mini
+            if not window.Destroyed and mini and mini.Gui.Parent and (window.Minimized or mini.Gui.Enabled) then
+                occupied=true
+                break
+            end
+        end
+        local key=self.MenuKeybind
+        local hasKey=typeof(key)=='EnumItem' and key.EnumType==Enum.KeyCode and key.Value~=0 and UserInputService.KeyboardEnabled
+        local normal=IsMobilePlatform and self._MobileMenuButtonEnabled~=false
+        local rescue=ready and not active.Visible and not hasKey
+        local show=ready and not occupied and (normal or rescue)
+        -- Never change the stored preference or the lock just to hide the pair.
+        if not show then buttons.Gui.Enabled=false end
+        buttons.Toggle.Visible=show
+        buttons.Lock.Visible=show and normal
+        if show then buttons.Gui.Enabled=true end
     end
 	local function CreateMobileMenuButton()
 		if Library.MobileMenuButton then return Library.MobileMenuButton end;
@@ -10598,6 +10625,7 @@ do
                 end
             end)
             Btn.Activated:Connect(function(i)
+                if not BtnGui.Enabled or not Library:IsEffectivelyVisible(Btn) then return end
                 if blocked or (i and i.UserInputType==Enum.UserInputType.Touch and i~=pressed) then return end
                 if i and begin and (begin-i.Position).Magnitude>8 then return end
                 begin,pressed=nil,nil
