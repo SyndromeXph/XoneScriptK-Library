@@ -4911,9 +4911,52 @@ local function createMiniStrip(win,opts,titleLabel,touch)
     return api
 end
 
+-- ConfigFolder is shared by the library's configuration APIs and its add-ons.
+-- Keep Directory for fonts, images, logs and the existing instance identity.
+local function configRoot(path)
+    assert(type(path)=='string','ConfigFolder must be a relative folder name')
+    path=path:match('^%s*(.-)%s*$'):gsub('\\','/'):gsub('/+','/')
+    assert(path:sub(1,1)~='/' and not path:find('[<>:"|%?%*%c]'),'Invalid ConfigFolder path')
+    local parts={}
+    for part in path:gmatch('[^/]+') do
+        part=part:match('^%s*(.-)%s*$')
+        assert(part~='' and part~='.' and part~='..' and part:sub(-1)~='.', 'Invalid ConfigFolder segment')
+        table.insert(parts,part)
+    end
+    return #parts>0 and table.concat(parts,'/') or Library.Directory
+end
+local function ensureConfigTree(folder)
+    if type(makefolder)~='function' then return end
+    local path=''
+    for part in (folder..'/Configs'):gmatch('[^/]+') do
+        path=path=='' and part or path..'/'..part
+        local ok,exists=false,false
+        if type(isfolder)=='function' then ok,exists=pcall(isfolder,path) end
+        if not ok or not exists then pcall(makefolder,path) end
+    end
+end
+function Library:SetConfigFolder(path)
+    local folder=configRoot(path or self.Directory)
+    self.ConfigFolder=folder
+    ensureConfigTree(folder)
+    for _,name in ipairs({'SaveManager','ThemeManager'}) do
+        local manager=self.Addons and self.Addons[name]
+        if manager and type(manager.SetFolder)=='function' then manager:SetFolder(folder) end
+    end
+    for _,win in ipairs(self._Windows or {}) do win.ConfigFolder=folder end
+    return folder
+end
+local function nativeConfigPath(lib,name)
+    if type(name)~='string' and type(name)~='number' then return nil end
+    local id=tostring(name):match('^%s*(.-)%s*$')
+    if id=='' or id=='.' or id=='..' or id:find('[/\\<>:"|%?%*%c]') then return nil end
+    return (lib.ConfigFolder or lib.Directory)..'/Configs/'..id..'.json'
+end
+
 local ApplySettingsContents = nil;
 function Library:Window(Opts)
     Opts = typeof(Opts)=='table' and Opts or {}
+    if Opts.ConfigFolder~=nil then self:SetConfigFolder(Opts.ConfigFolder) end
     local touch = IsMobilePlatform
     local function ui(class, parent, props)
         props.Parent = parent
@@ -5007,6 +5050,63 @@ function Library:Window(Opts)
     local rim=stroke(SearchInput,line)
     Window.SearchRoot,Window.SearchInput,Window.SearchResults=SearchRoot,SearchInput,SearchResults
     local W,H,scale,head=730,516,1,50
+    -- Footer stays outside the scrolling page and shares the window's UIScale.
+    Window.ConfigFolder=Library.ConfigFolder or Library.Directory
+    local function bottomText(value)
+        if value==nil or value==false then return '' end
+        return (tostring(value):gsub('[\r\n\t]+',' '):match('^%s*(.-)%s*$'))
+    end
+    Window.Footer=bottomText(Opts.Footer)
+    Window.Version=bottomText(Opts.Version)
+    local footH=0
+    local function fitFooter()
+        local haveText,haveVersion=Window.Footer~='',Window.Version~=''
+        if not haveText and not haveVersion then
+            footH=0
+            if Window.FooterBar then Window.FooterBar.Visible=false end
+            return
+        end
+        if not Window.FooterBar then
+            local foot=ui('Frame',Outer,{Name='Footer',BackgroundColor3=rgb('111111'),
+                AnchorPoint=Vector2.new(0,1),Position=rect(0,2,1,-2),Active=false,ZIndex=6,ClipsDescendants=true})
+            ui('Frame',foot,{Name='Separator',BackgroundColor3=rgb('303030'),Size=rect(1,0,0,1),Active=false})
+            local left=label(foot,'',12)
+            left.Name='FooterText';left.TextColor3=rgb('AAAAAA')
+            local right=label(foot,'',12)
+            right.Name='Version';right.TextColor3=rgb('AAAAAA');right.TextXAlignment=Enum.TextXAlignment.Right
+            Window.FooterBar=foot;Window.FooterLabel=left;Window.VersionLabel=right
+        end
+        -- Use a shallower row on short phone windows; do not cover the resize handle.
+        footH=(H<275 and 20 or (touch and 26 or 24))
+        local left,right=Window.FooterLabel,Window.VersionLabel
+        local bar=Window.FooterBar
+        bar.Visible=true;bar.Size=rect(1,-4,0,footH-2)
+        local leftPad=10
+        local grip=Window.ResizeGrip
+        local rightPad=math.max(26,grip and grip.Size.X.Offset+4 or 26)
+        local room=math.max(0,W-4-leftPad-rightPad)
+        local gap=haveText and haveVersion and 10 or 0
+        local vw=haveVersion and (haveText and math.min(118,math.floor(room*.4)) or room) or 0
+        left.Text=Window.Footer;left.Visible=haveText
+        left.Position=box(leftPad,1);left.Size=rect(0,math.max(0,room-vw-gap),1,-1)
+        right.Text=Window.Version;right.Visible=haveVersion
+        right.Position=box(leftPad+room-vw,1);right.Size=rect(0,vw,1,-1)
+    end
+    local function updateFooter(key,value)
+        if Window.Destroyed or Library.Unloaded then return Window end
+        local text=bottomText(value)
+        if Window[key]==text then return Window end
+        local wasVisible=footH>0
+        Window[key]=text
+        if wasVisible~=(Window.Footer~='' or Window.Version~='') then
+            Window._RefitScale()
+        else
+            fitFooter()
+        end
+        return Window
+    end
+    function Window:SetFooter(value) return updateFooter('Footer',value) end
+    function Window:SetVersion(value) return updateFooter('Version',value) end
     local function bind(signal,fn)
         local c=Library:Connection(signal,fn)
         Window._binds=Window._binds or {}; table.insert(Window._binds,c)
@@ -5556,7 +5656,7 @@ function Library:Window(Opts)
         local inset=touch and 8 or 12
         local side=many and not narrow and (W>=710 and 136 or 106) or 0
         local padTop=many and narrow and (pageHeight+6) or 0
-        local ch=H-head-inset
+        local ch=H-head-(footH>0 and (footH+(H<275 and 0 or 4)) or inset)
         local bar,sub=Window.PageBar,Window.TabBar
         bar.Visible=many; rail.Visible=side>0
         Window._PageBarW=side
@@ -5587,7 +5687,7 @@ function Library:Window(Opts)
         end
         local pageW,pageH=W-x-inset,ch-y
         Window.Compact=pageW<470
-        Window._Layout={W=W,H=H,Scale=scale,PageW=pageW,PageH=pageH,Top=y,Left=x,Side=side,Stacked=Window.Compact,VerticalTabs=vertical,HasSub=show}
+        Window._Layout={W=W,H=H,Scale=scale,PageW=pageW,PageH=pageH,Top=y,Left=x,Side=side,Stacked=Window.Compact,VerticalTabs=vertical,HasSub=show,FooterH=footH}
         local home=box(x,y);local size=box(pageW,pageH)
         for _,t in ipairs(Window._Tabs) do
             local inPage=t.PageRef==Window._ActivePage
@@ -5943,7 +6043,8 @@ function Library:Window(Opts)
         Outer.Size=box(W,H); AnimScale.Scale=scale
         local size=Vector2.new(W*scale,H*scale)
         Outer.Position=Library:_BoundPosition(Outer,Outer.Position,size)
-        Content.Position=box(0,head); Content.Size=rect(1,0,1,-head)
+        fitFooter()
+        Content.Position=box(0,head); Content.Size=rect(1,0,1,-head-footH)
         header.Size=rect(1,0,0,head)
         local bw=touch and 38 or 32
         hide.Position=rect(1,-bw-6,0.5,-bw/2); hide.Size=box(bw,bw)
@@ -9131,19 +9232,25 @@ function Library:ApplyConfig(Data)
 	end;
 end;
 function Library:SaveConfig(Name)
-	Name = tostring(Name or "");
-	if Name == "" then return false, "No config name" end;
-	writefile(self.Directory .. "/Configs/" .. Name .. ".json", HttpService:JSONEncode(self:SerializeConfig()));
-	return true;
-end;
+    local path=nativeConfigPath(self,Name)
+    if not path then return false, 'Invalid config name' end
+    if type(writefile)~='function' then return false,'writefile is unavailable' end
+    ensureConfigTree(self.ConfigFolder or self.Directory)
+    local ok,err=pcall(function() writefile(path,HttpService:JSONEncode(self:SerializeConfig())) end)
+    if not ok then return false,tostring(err) end
+    return true
+end
 function Library:LoadConfig(Name)
-	local Path = self.Directory .. "/Configs/" .. tostring(Name) .. ".json";
-	if not (isfile and isfile(Path)) then return false, "Config not found" end;
-	local Ok, Data = pcall(HttpService.JSONDecode, HttpService, readfile(Path));
-	if not Ok or typeof(Data) ~= "table" then return false, "Failed to decode config" end;
-	self:ApplyConfig(Data);
-	return true;
-end;
+    local path=nativeConfigPath(self,Name)
+    if not path then return false,'Invalid config name' end
+    if type(isfile)~='function' or type(readfile)~='function' then return false,'File access is unavailable' end
+    local ok,found=pcall(isfile,path)
+    if not ok or not found then return false,'Config not found' end
+    local loaded,data=pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+    if not loaded or type(data)~='table' then return false,'Failed to decode config' end
+    self:ApplyConfig(data)
+    return true
+end
 Library.UnloadCallbacks = {};
 function Library:OnUnload(Fn)
 	if typeof(Fn) ~= "function" then return end;
@@ -11563,6 +11670,7 @@ do
 			MinWidth = Opts.MinWidth; MinHeight = Opts.MinHeight;
 			Logo = Opts.Logo; Icon = Opts.Icon;
             MiniTitle = Opts.MiniTitle; MiniIcon = Opts.MiniIcon;
+            Footer = Opts.Footer; Version = Opts.Version; ConfigFolder = Opts.ConfigFolder;
 			DisableSearch = Opts.DisableSearch; SearchPlaceholder = Opts.SearchPlaceholder; MobileFit = Opts.MobileFit;
 		});
 	end;
