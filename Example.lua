@@ -1,5 +1,13 @@
 local Repository = "https://raw.githubusercontent.com/SyndromeXph/XoneScriptK-Library/refs/heads/main/"
 local Library = loadstring(game:HttpGet(Repository .. "lib.luau"))()
+local ESP = loadstring(game:HttpGet(Repository .. "esplib.lua"))()
+if not ESP.Chams or not ESP.Chams.NativeVisibility then
+    ESP:Unload()
+    Library:Unload()
+    error("Please update esplib.lua to 1.8 or run Try_Chams.lua.")
+end
+Library:SetESP(ESP)
+Library:OnUnload(function() ESP:Unload() end)
 local SaveManager = loadstring(game:HttpGet(Repository .. "addons/SaveManager.lua"))()
 local ThemeManager = loadstring(game:HttpGet(Repository .. "addons/ThemeManager.lua"))()
 
@@ -44,7 +52,7 @@ General:AddToggle("ToggleKey", { Text = "Toggle2", Default = true })
     :AddKeyPicker("ToggleKeyPicker", { Default = "F", Mode = "Toggle" })
 General:AddToggle("HoldAim", { Text = "Hold Aim" })
     :AddKeyPicker("HoldAimKey", { Default = "LeftShift", Mode = "Hold" })
-General:AddToggle("ESPMaster", { Text = "ESP", Default = true })
+General:AddToggle("ESPMaster", { Text = "ESP", Default = false })
     :AddColorPicker("ESPMainColor", { Default = Color3.fromRGB(255, 255, 255) })
 General:AddToggle("RiskyOption", { Text = "Risky Option", Default = true, Risky = true })
 
@@ -116,36 +124,149 @@ local Preview
 if Library.IsMobile then
     Preview = Visuals:AddRightGroupbox("Preview"):Preview({ Height = 275 })
 else
-    Preview = Library:PreviewWindow({
-        Title = "Preview", Width = 240, Height = 277, Window = Window, BindTab = Visuals,
-    })
+    Preview = Library:PreviewWindow({ Title = "Preview", Width = 240, Height = 277, Window = Window, BindTab = Visuals })
     Preview:PositionNextTo(Window)
     Preview:SyncWithWindow(Window)
 end
 
-local function SetPreview(property)
-    return function(value, alpha) Preview:Set(property, value, alpha) end
+-- 预览独立于总开关。以下是示例预设，不会改动模块原始开关。
+ESP:BindChamsWindow(Window, Library)
+local cfg = ESP:GetConfig()
+-- 与参考图一致：白色全框、内外黑描边。角框和全框共用当前填充。
+cfg.Glow = true
+cfg.Chams.Type = "Shader" -- 仅示例预选新类型；总开关和 Chams 仍然默认关闭。
+cfg.Names, cfg.Distance.Enabled = true, true
+cfg.Boxes, cfg.BoxFill.Enabled, cfg.Skeleton.Enabled = true, true, true
+cfg.BoxFill.Gradient.Mode, cfg.BoxFill.Opacity = "Both", 0.5
+local function refresh()
+    local demo = table.clone(cfg)
+    demo.Enabled = true
+    -- The main library uses a square placeholder for Chams. Let the ESP preview tint the clone instead.
+    demo.Chams = { Enabled = false } -- No square placeholder on the model.
+    Preview.Settings.Glow = cfg.Boxes and cfg.Glow
+    Preview.Settings.GlowColorHigh.Color = cfg.GlowColor
+    Preview.Settings.GlowColorLow.Color = cfg.GlowColor
+    Preview:SyncFromESP(demo)
+    ESP:InvalidateCache()
 end
-local ESP = Visuals:AddLeftGroupbox("ESP")
-ESP:AddToggle("ESPEnabled", { Text = "Enabled", Callback = SetPreview("Enabled") })
-local Box = ESP:AddToggle("ESPBox", { Text = "Box", Callback = SetPreview("Box") })
-Box:AddColorPicker("ESPBoxColorHigh", { Callback = SetPreview("BoxColorHigh") })
-Box:AddColorPicker("ESPBoxColorLow", { Callback = SetPreview("BoxColorLow") })
-local Fill = ESP:AddToggle("ESPFill", { Text = "Box Fill", Callback = SetPreview("Fill") })
-Fill:AddColorPicker("ESPFillColorHigh", { Callback = SetPreview("FillColorHigh") })
-Fill:AddColorPicker("ESPFillColorLow", { Callback = SetPreview("FillColorLow") })
-ESP:AddToggle("ESPGlow", { Text = "Box Glow", Callback = SetPreview("Glow") })
-    :AddColorPicker("ESPGlowColor", { Callback = SetPreview("GlowColorHigh") })
-ESP:AddToggle("ESPHealth", { Text = "Healthbar", Callback = SetPreview("Healthbar") })
-ESP:AddToggle("ESPHealthText", { Text = "Healthbar Text", Callback = SetPreview("HealthbarText") })
-ESP:AddToggle("ESPNames", { Text = "Names", Callback = SetPreview("Name") })
-    :AddColorPicker("ESPNameColor", { Callback = SetPreview("NameColor") })
-ESP:AddToggle("ESPDistance", { Text = "Distance", Callback = SetPreview("Distance") })
-ESP:AddToggle("ESPWeapon", { Text = "Weapon", Callback = SetPreview("Weapon") })
-ESP:AddToggle("ESPFlags", { Text = "Flags", Callback = SetPreview("Flags") })
-ESP:AddSlider("BoxRotation", {
-    Text = "Box Rotation", Min = -180, Max = 180, Default = 90, Suffix = "°", Callback = SetPreview("BoxRotation"),
-})
+local function bind(group, key)
+    return function(value) group[key] = value; refresh() end
+end
+local Main = Visuals:AddLeftGroupbox("ESP")
+Main:AddToggle("ESPEnabled", { Text = "Enabled", Default = cfg.Enabled, Callback = bind(cfg, "Enabled") })
+local Box = Main:AddToggle("ESPBox", { Text = "Box", Default = cfg.Boxes, Callback = bind(cfg, "Boxes") })
+Box:AddColorPicker("ESPBoxColorHigh", { Default = cfg.BoxColor, Callback = bind(cfg, "BoxColor") })
+Main:AddDropdown("ESPBoxType", { Text = "Box Style", Values = { "Normal", "Corner" },
+    Default = cfg.BoxType, Callback = bind(cfg, "BoxType") })
+Main:AddToggle("ESPBoxOutline", { Text = "Box Outline", Default = cfg.Outlines.Style ~= "None",
+    Callback = function(on) cfg.Outlines.Style = on and "Full" or "None"; refresh() end })
+Main:AddToggle("ESPGlow", { Text = "Box Glow", Default = cfg.Glow, Callback = bind(cfg, "Glow") })
+    :AddColorPicker("ESPGlowColor", { Default = cfg.GlowColor, Callback = bind(cfg, "GlowColor") })
+Main:AddToggle("ESPHealth", { Text = "Healthbar", Default = cfg.HealthBar.Enabled, Callback = bind(cfg.HealthBar, "Enabled") })
+-- 新版 Chams 与其他模式共用一个开关。菜单中的模型只预览主题颜色。
+local Chams = Visuals:AddLeftGroupbox("Chams")
+local c, fx = cfg.Chams, cfg.Chams.Shader
+Chams:AddToggle("ESPChams", { Text = "Chams", Default = c.Enabled, Callback = bind(c, "Enabled") })
+Chams:AddDropdown("ESPChamsType", { Text = "Type", Values = { "Shader", "Highlight", "Adornment", "MeshChams" },
+    Default = c.Type, Callback = bind(c, "Type") })
+Chams:AddDropdown("ESPChamsTheme", { Text = "Theme", Values = ESP.Chams.ThemeNames,
+    Default = fx.Theme, Callback = bind(fx, "Theme") })
+Chams:AddToggle("ESPUseShader", { Text = "Use Shader", Default = fx.UseShader, Callback = bind(fx, "UseShader") })
+local backend = Chams:AddLabel("Renderer: Off")
+local previous, elapsed = nil, 0
+Library:Connection(game:GetService("RunService").Heartbeat, function(dt)
+    elapsed = elapsed + dt
+    if elapsed < 0.25 then return end
+    elapsed = 0
+    local status = ESP:GetChamsStatus()
+    if status ~= previous then backend:SetText("Renderer: " .. status); previous = status end
+end)
+local function number(key, low, high, step, digits)
+    Chams:AddSlider("ESPChams" .. key, { Text = key, Min = low, Max = high, Step = step, Rounding = digits,
+        Default = fx[key], Callback = bind(fx, key) })
+end
+number("Speed", 0, 5, 0.1, 1)
+number("Scale", 0.1, 5, 0.1, 1)
+number("Opacity", 0, 1, 0.01, 2)
+number("Brightness", 0, 3, 0.1, 1)
+local function option(key, text)
+    Chams:AddToggle("ESPChams" .. key, { Text = text, Default = fx[key], Callback = bind(fx, key) })
+end
+option("Outline", "Outline")
+option("ThroughWalls", "Through Walls")
+option("VisibleCheck", "Visible Check")
+option("TeamCheck", "Team Check")
+Chams:AddSlider("ESPChamsMaxDistance", { Text = "Max Studs (0 = All)", Min = 0, Max = 3000, Step = 10, Default = 0,
+    Callback = function(n) fx.MaxDistance = n == 0 and math.huge or n; refresh() end })
+option("SelfChams", "Self Chams")
+Chams:AddDropdown("ESPChamsSelfMode", { Text = "Self Mode", Values = ESP.Chams.Materials,
+    Default = fx.SelfMode, Callback = bind(fx, "SelfMode") })
+
+-- 填充跟随方框，骨骼可以独立开启。速度以倍数计，1x 为参考速度。
+local Fill = Visuals:AddLeftGroupbox("Box Fill")
+local bf, g = cfg.BoxFill, cfg.BoxFill.Gradient
+Fill:AddToggle("ESPFill", { Text = "Box Fill", Default = bf.Enabled, Callback = bind(bf, "Enabled") })
+Fill:AddToggle("ESPFillGradient", { Text = "Gradient", Default = g.Enabled, Callback = bind(g, "Enabled") })
+Fill:AddDropdown("ESPFillMode", { Text = "Anim Mode", Values = { "None", "Flow", "Rotate", "Both" },
+    Default = g.Mode, Callback = bind(g, "Mode") })
+Fill:AddSlider("ESPFillSpeed", { Text = "Fill Speed", Min = 0.2, Max = 3, Step = 0.1, Rounding = 1,
+    Suffix = "x", Default = g.AnimSpeed, Callback = bind(g, "AnimSpeed") })
+Fill:AddSlider("ESPFillAngle", { Text = "Gradient Angle", Min = 0, Max = 360, Step = 5, Suffix = "°",
+    Default = g.Rotation, Callback = bind(g, "Rotation") })
+Fill:AddSlider("ESPFillOpacity", { Text = "Opacity", Min = 0, Max = 100, Suffix = "%", Default = bf.Opacity * 100,
+    Callback = function(v) bf.Opacity = v / 100; refresh() end })
+Fill:AddDropdown("ESPFillDirection", { Text = "Direction", Values = { "Right", "Left" },
+    Default = g.Direction, Callback = bind(g, "Direction") })
+for i, stop in ipairs({ "High", "Mid", "Low" }) do
+    local key = "Color" .. i
+    Fill:AddColorPicker("ESPFillColor" .. stop, { Text = "Gradient " .. i, Default = g[key], Callback = bind(g, key) })
+end
+
+local Skeleton = Visuals:AddRightGroupbox("Skeleton")
+local sk = cfg.Skeleton
+Skeleton:AddToggle("ESPSkeleton", { Text = "Skeleton", Default = sk.Enabled, Callback = bind(sk, "Enabled") })
+    :AddColorPicker("ESPBoneColor", { Default = sk.Color, Callback = bind(sk, "Color") })
+Skeleton:AddToggle("ESPBoneOutline", { Text = "Outline", Default = sk.Outline, Callback = bind(sk, "Outline") })
+    :AddColorPicker("ESPBoneEdge", { Default = sk.OutlineColor, Callback = bind(sk, "OutlineColor") })
+Skeleton:AddSlider("ESPBoneThickness", { Text = "Thickness", Min = 1, Max = 5, Step = 1, Suffix = "px",
+    Default = sk.Thickness, Callback = bind(sk, "Thickness") })
+
+local Text = Visuals:AddLeftGroupbox("Text Effects")
+Text:AddDropdown("ESPTextEffect", { Text = "Text Effect", Values = { "None", "Outline", "Blur" },
+    Default = cfg.TextOutlineStyle, Callback = bind(cfg, "TextOutlineStyle") })
+Text:AddColorPicker("ESPTextEdge", { Text = "Edge Color", Default = cfg.TextOutlineColor or cfg.Outlines.Color,
+    Callback = bind(cfg, "TextOutlineColor") })
+Text:AddSlider("ESPTextSpeed", { Text = "Gradient Speed", Min = 0.2, Max = 3, Step = 0.1, Rounding = 1,
+    Suffix = "x", Default = cfg.TextGradientSpeed, Callback = bind(cfg, "TextGradientSpeed") })
+
+-- 名字和距离的两种颜色、大小、渐变开关与模式均可分别调整。
+local function addLabel(title, toggleID, group, enabledKey, colorKey, gradient)
+    local box = Visuals:AddRightGroupbox(title)
+    local id = "ESP" .. title
+    local on = box:AddToggle(toggleID, { Text = title, Default = group[enabledKey], Callback = bind(group, enabledKey) })
+    on:AddColorPicker(id .. "Color", { Default = group[colorKey], Callback = bind(group, colorKey) })
+    box:AddSlider(id .. "Size", { Text = "Size", Min = 5, Max = 22, Default = group.TextSize, Callback = bind(group, "TextSize") })
+    local grad = box:AddToggle(id .. "Gradient", { Text = "Gradient", Default = gradient.Enabled, Callback = bind(gradient, "Enabled") })
+    grad:AddColorPicker(id .. "Color2", { Default = gradient.Color2, Callback = bind(gradient, "Color2") })
+    box:AddDropdown(id .. "Mode", { Text = "Anim Mode", Values = { "None", "Flow", "Rotate", "Both" },
+        Default = gradient.Mode, Callback = bind(gradient, "Mode") })
+end
+addLabel("Name", "ESPNames", cfg, "Names", "TextColor", cfg.NameGradient)
+addLabel("Distance", "ESPDistance", cfg.Distance, "Enabled", "Color", cfg.Distance.Gradient)
+Main:AddToggle("ESPHealthText", { Text = "Healthbar Text", Default = cfg.HealthBar.ShowText, Callback = bind(cfg.HealthBar, "ShowText") })
+Main:AddToggle("ESPWeapon", { Text = "Weapon", Default = cfg.Weapon.Enabled, Callback = bind(cfg.Weapon, "Enabled") })
+Main:AddToggle("ESPFlags", { Text = "Flags", Default = cfg.Flags.Enabled, Callback = bind(cfg.Flags, "Enabled") })
+Text:AddDropdown("ESPDistanceOutline", { Text = "Distance Outline", Values = { "Inherit", "None", "Outline", "Blur" },
+    Default = cfg.Distance.OutlineStyle, Callback = bind(cfg.Distance, "OutlineStyle") })
+Toggles.ESPMaster:OnChanged(function(v) if Toggles.ESPEnabled.Value ~= v then Toggles.ESPEnabled:SetValue(v) end end)
+Toggles.ESPEnabled:OnChanged(function(v) if Toggles.ESPMaster.Value ~= v then Toggles.ESPMaster:SetValue(v) end end)
+Options.ESPMainColor:OnChanged(function(v)
+    Options.ESPBoxColorHigh:SetValueRGB(v)
+end)
+Main:AddButton("Unload", function() Library:Unload() end)
+Preview:SetText("Name", "XoneScriptK")
+refresh()
+assert(ESP:BindVisualPreview(Preview, Library))
 
 local Demo = Misc:AddLeftGroupbox("Demo")
 local Tabbox = Demo:AddTabbox()
@@ -182,3 +303,4 @@ Settings:ApplySettings()
 ThemeManager:ApplyToTab(Settings)
 SaveManager:ApplyToTab(Settings)
 SaveManager:LoadAutoloadConfig()
+return Library, ESP, Preview
