@@ -25,7 +25,7 @@ local WtS              = Camera.WorldToViewportPoint
 local UIContainer      = gethui and gethui() or CoreGui
 local BootstrapPlayers = Players
 local LPHNoVirtualize  = LPH_NO_VIRTUALIZE
-local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.1" }
+local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.2" }
 local ChamsContainer, MeshChamsFolder, ScreenGui
 local PlayerRemovingConnection, InputBeganConnection
 local CurrentRunId = HttpService:GenerateGUID(false)
@@ -143,7 +143,11 @@ local ESPConfig = {
 	},
 
 	Names = false, TextSize = 12, TextColor = Color3.fromRGB(255,255,255),
-	TextOutline = false, TextOutlineStyle = "Full", TextGap = 3, Font = "Proggy Clean",
+	TextOutline = true, TextOutlineStyle = "Outline", TextGap = 3, Font = "Proggy Clean",
+	-- TextOutlineColor defaults to Outlines.Color (black). None / Outline / Blur; Full remains valid.
+	-- First stops: TextColor and Distance.Color. Modes: None / Flow / Rotate / Both.
+	TextGradientSpeed = 1,
+	NameGradient = { Enabled = true, Mode = "Both", Color2 = Color3.fromRGB(128,128,128) },
 
 	TeamIndicator = {
 		Enabled = true, Position = "Right", UseTeamColor = false,
@@ -184,7 +188,8 @@ local ESPConfig = {
 
 	Distance = {
 		Enabled = false, Unit = "Meters", StudsPerMeter = 3, Ending = "m",
-		Gap = 3, OutlineStyle = "Full", Font = "Proggy Clean", TextSize = 12,
+		Gap = 3, OutlineStyle = "Inherit", Font = "Proggy Clean", TextSize = 12,
+		Gradient = { Enabled = true, Mode = "Flow", Color2 = Color3.fromRGB(128,128,128) },
 		Color = Color3.fromRGB(255,255,255),
 	},
 
@@ -515,6 +520,136 @@ local function CreateLine(parent)
 	outline.ZIndex           = 0
 	outline.Parent           = line
 	return line, outline
+end
+
+-- XoneScriptK Text FX. Color 1 uses TextColor / Distance.Color, even for old configs.
+-- Only the gradient moves; the label, its RichText and the stroke remain stationary.
+local TextFX = {}
+do
+	local white = Color3.fromRGB(255,255,255)
+	local zero = Vector2.new(0,0)
+	local preview
+
+	local function attach(label, stroke)
+		local state = { Label=label, Stroke=stroke }
+		local grad = Instance.new("UIGradient")
+		grad.Name = "XoneScriptKTextFX"
+		grad.Enabled = false
+		grad.Parent = label
+		state.Gradient = grad
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		stroke.LineJoinMode = Enum.LineJoinMode.Round
+		return state
+	end
+
+	local function edge(state, style, color)
+		if style == state.Style and color == state.Edge then return end
+		local stroke = state.Stroke
+		local hidden, soft = style == "None", style == "Blur"
+		stroke.Color = color
+		stroke.Thickness = soft and 2.5 or 1
+		stroke.Transparency = hidden and 1 or (soft and 0.55 or (style == "Full" and 0 or 0.15))
+		stroke.Enabled = not hidden
+		state.Style, state.Edge = style, color
+	end
+
+	local function paint(state, first, second, use, mode, phase)
+		local label, grad = state.Label, state.Gradient
+		local base = use and white or first
+		if label.TextColor3 ~= base then label.TextColor3 = base end
+		if use and (first ~= state.A or second ~= state.B) then
+			grad.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, first), ColorSequenceKeypoint.new(1, second),
+			})
+			state.A, state.B = first, second
+		end
+		if grad.Enabled ~= use then grad.Enabled = use end
+		local flow = use and (mode == "Flow" or mode == "Both")
+		local spin = use and (mode == "Rotate" or mode == "Both")
+		if flow then
+			grad.Offset = Vector2.new(math.sin(phase * 2.2) * 0.42, 0)
+		elseif state.Flow ~= false then grad.Offset = zero end
+		if spin then
+			grad.Rotation = (phase * 80) % 360
+		elseif state.Spin ~= false then grad.Rotation = 0 end
+		state.Flow, state.Spin = flow, spin
+	end
+
+	function TextFX.draw(pair, now, nameOn, distOn, style, color)
+		if not (nameOn or distOn or pair.NameFX or pair.DistFX) then return end
+		local phase = now * math.clamp(tonumber(GetCfg("TextGradientSpeed")) or 1, 0.2, 3)
+		if nameOn then
+			local fx = pair.NameFX or attach(pair.Text, labelStrokeMap[pair.Text])
+			pair.NameFX = fx
+			edge(fx, style, color)
+			local first = GetCfg("TextColor")
+			paint(fx, first, GetCfg("NameGradient.Color2") or first,
+				GetCfg("NameGradient.Enabled") == true, GetCfg("NameGradient.Mode"), phase)
+		elseif pair.NameFX then
+			paint(pair.NameFX, GetCfg("TextColor"), nil, false, nil, 0)
+		end
+		if distOn then
+			local fx = pair.DistFX or attach(pair.DistanceText, labelStrokeMap[pair.DistanceText])
+			pair.DistFX = fx
+			local distStyle = GetCfg("Distance.OutlineStyle")
+			if not distStyle or distStyle == "Inherit" then distStyle = style end
+			edge(fx, distStyle, color)
+			local first = GetCfg("Distance.Color")
+			paint(fx, first, GetCfg("Distance.Gradient.Color2") or first,
+				GetCfg("Distance.Gradient.Enabled") == true, GetCfg("Distance.Gradient.Mode"), phase)
+		elseif pair.DistFX then
+			paint(pair.DistFX, GetCfg("Distance.Color"), nil, false, nil, 0)
+		end
+	end
+
+	-- Optional adapter for the stock XoneScriptK PC/PE preview. No extra frame connections.
+	local function previewState(label, stroke)
+		local old = {ApplyStrokeMode=stroke.ApplyStrokeMode, LineJoinMode=stroke.LineJoinMode,
+			Enabled=stroke.Enabled, Color=stroke.Color, Thickness=stroke.Thickness, Transparency=stroke.Transparency}
+		local fx = attach(label, stroke)
+		fx.SavedStroke, fx.Size, fx.TextColor = old, label.TextSize, label.TextColor3
+		return fx
+	end
+	local function restore(fx)
+		if fx.Gradient.Parent then fx.Gradient:Destroy() end
+		if fx.Stroke.Parent then
+			for k,v in pairs(fx.SavedStroke) do fx.Stroke[k]=v end
+		end
+		if fx.Label.Parent then fx.Label.TextSize=fx.Size; fx.Label.TextColor3=fx.TextColor end
+	end
+	function TextFX.unbind()
+		if not preview then return end
+		restore(preview.NameFX); restore(preview.DistFX)
+		preview = nil
+	end
+	function TextFX.previewStep(now, force)
+		local p = preview
+		if not p then return end
+		if not (p.Root.Parent and p.Text.Parent and p.DistanceText.Parent) then TextFX.unbind(); return end
+		if not force and (not p.Root.Visible or (p.UI and not p.UI:IsEffectivelyVisible(p.Root))) then return end
+		local style = GetCfg("TextOutline") ~= false and GetCfg("TextOutlineStyle") or "None"
+		local color = GetCfg("TextOutlineColor") or GetCfg("Outlines.Color")
+		p.Text.TextSize = GetCfg("TextSize")
+		p.DistanceText.TextSize = GetCfg("Distance.TextSize")
+		TextFX.draw(p, now, GetCfg("Names"), GetCfg("Distance.Enabled"), style, color)
+	end
+	function XoneScriptKESP:BindTextPreview(view, library)
+		TextFX.unbind()
+		if not view then return true end
+		local area = view.Viewport and view.Viewport.Parent
+		local root = area and area:FindFirstChild("Esp")
+		local name = root and root:FindFirstChild("Name")
+		local bottom = root and root:FindFirstChild("Bottom")
+		local dist = bottom and bottom:FindFirstChild("Distance")
+		local ns = name and name:FindFirstChildOfClass("UIStroke")
+		local ds = dist and dist:FindFirstChildOfClass("UIStroke")
+		if not (ns and ds) then return false, "Unsupported preview layout" end
+		preview = {Root=root, UI=library, Text=name, DistanceText=dist,
+			NameFX=previewState(name,ns), DistFX=previewState(dist,ds)}
+		BeginConfigCacheFrame()
+		TextFX.previewStep(os.clock(),true)
+		return true
+	end
 end
 
 -- ─── CreateESPObj ────────────────────────────────────────────────────────────
@@ -953,22 +1088,26 @@ local UpdateESPObj = LPHNoVirtualize(function(
 	local t        = GetCfg("BoxThickness")
 	local o        = GetCfg("Outlines.Thickness")
 	local textSize = GetCfg("TextSize")
-	local textColor= GetCfg("TextColor")
 	local fontName = GetCfg("Font")
 	local fontObj  = _fontMap[fontName] or Enum.Font.Code
 	local fontLoaded = ESPFonts.Loaded[fontName]
 	local boxColor = GetCfg("BoxColor")
 
-	espObj.Text.TextSize=textSize; espObj.Text.TextColor3=textColor; espObj.Text.Font=fontObj
+	espObj.Text.TextSize=textSize; espObj.Text.Font=fontObj
+	if espObj.NameSize ~= textSize then
+		espObj.NameSize=textSize; espObj.Text.Size=UDim2.new(0,100,0,textSize)
+	end
 	if fontLoaded then espObj.Text.FontFace=fontLoaded end
-	ApplyTextOutline(espObj.Text, textOutlineStyle, textOutlineColor)
+	TextFX.draw(espObj, os.clock(), GetCfg("Names"), not isCheap and GetCfg("Distance.Enabled"), textOutlineStyle, textOutlineColor)
 
 	do
 		local distFont=GetCfg("Distance.Font"); local distFontObj=_fontMap[distFont] or Enum.Font.Code
-		espObj.DistanceText.TextSize=GetCfg("Distance.TextSize") or textSize
-		espObj.DistanceText.TextColor3=GetCfg("Distance.Color"); espObj.DistanceText.Font=distFontObj
+		local distSize=GetCfg("Distance.TextSize") or textSize
+		if espObj.DistSize ~= distSize then
+			espObj.DistSize=distSize; espObj.DistanceText.Size=UDim2.new(0,100,0,distSize)
+		end
+		espObj.DistanceText.TextSize=distSize; espObj.DistanceText.Font=distFontObj
 		if ESPFonts.Loaded[distFont] then espObj.DistanceText.FontFace=ESPFonts.Loaded[distFont] end
-		ApplyTextOutline(espObj.DistanceText, GetCfg("Distance.OutlineStyle") or textOutlineStyle, textOutlineColor)
 	end
 	do
 		local wepFont=GetCfg("Weapon.Font"); local wepFontObj=_fontMap[wepFont] or Enum.Font.Code
@@ -1537,6 +1676,7 @@ local SCAN_INTERVAL_DIRTY = 0.2
 
 local function RuntimeStep()
 	BeginConfigCacheFrame()
+	TextFX.previewStep(os.clock())
 
 	if not ESPConfig.Enabled then
 		for inst, data in pairs(TrackedInstances) do
@@ -1600,6 +1740,7 @@ end
 
 -- ─── XoneScriptKESP API ─────────────────────────────────────────────────────────────────
 function XoneScriptKESP:Unload()
+	TextFX.unbind()
 	for inst, data in pairs(TrackedInstances) do
 		if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
 		if data.espObj then data.espObj:Destroy() end
@@ -1644,7 +1785,11 @@ function XoneScriptKESP:Load(config)
 end
 
 function XoneScriptKESP:GetConfig() return ESPConfig end
-function XoneScriptKESP:InvalidateCache() InvalidateConfigCache() end
+function XoneScriptKESP:InvalidateCache()
+	InvalidateConfigCache()
+	BeginConfigCacheFrame()
+	TextFX.previewStep(os.clock(), true)
+end
 
 getgenv().XoneScriptKESP_Unload = function() XoneScriptKESP:Unload() end
 XoneScriptKESP:Load()
