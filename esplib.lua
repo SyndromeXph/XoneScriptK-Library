@@ -24,7 +24,7 @@ local Camera           = Workspace.CurrentCamera
 local UIContainer      = gethui and gethui() or CoreGui
 local BootstrapPlayers = Players
 local LPHNoVirtualize  = LPH_NO_VIRTUALIZE
-local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.4" }
+local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.6" }
 local ChamsContainer, MeshChamsFolder, ScreenGui
 local PlayerRemovingConnection, InputBeganConnection, directoryAdded, directoryRemoved, ownedLoop
 local CurrentRunId = HttpService:GenerateGUID(false)
@@ -102,7 +102,8 @@ local ESPConfig = {
 	DynamicBoxes = false, DynamicBoxesCheap = false, DynamicBoxesIncludeAll = false,
 	VisibilityCheckRate = 0.3,
 
-	Boxes = false, BoxType = "Corner",
+	Boxes = false, BoxType = "Corner", -- preserve the original module default; examples use the UI baseline
+	BoxRotation = 90, -- BoxColorLow is optional and defaults to BoxColor
 	BoxColor = Color3.fromRGB(255,255,255), BoxThickness = 1,
 	Glow = false, GlowColor = Color3.fromRGB(255,255,255), GlowTransparency = 0.72, GlowGradient = false,
 	Outlines = { Style = "None", Color = Color3.fromRGB(0,0,0), Thickness = 1 },
@@ -183,9 +184,9 @@ local ESPConfig = {
 	},
 
 	Chams = {
-		Enabled = false, Type = "MeshChams", -- Shader / MeshChams / Highlight / Adornment
+		Enabled = false, Type = "Shader", -- Shader / MeshChams / Highlight / Adornment
 		Shader = {
-			Theme="Plasma", Speed=1, Scale=1, Opacity=0.92, Brightness=1,
+			Theme="Mono", OthersMode="Shader", VisibleCheck=false, VisibilityMode="HiddenOnly", Speed=1, Scale=1, Opacity=0.92, Brightness=1,
 			Outline=true, ThroughWalls=true, TeamCheck=false, MaxDistance=math.huge,
 			SelfChams=false, SelfMode="Shader", UseShader=true,
 		},
@@ -461,6 +462,42 @@ local function CreateLine(parent)
 	return line, outline
 end
 
+-- Independent of BoxFill: colour projection on the existing four edges.
+-- Flat colour takes the original rendering path. Corner geometry is untouched.
+local function boxStops(obj,enabled,base,x,y,w,h)
+    local low=GetCfg("BoxColorLow") or base
+    local angle=GetCfg("BoxRotation") or 90
+    if not enabled or low==base then
+        if obj.BoxEdges then for _,g in ipairs(obj.BoxEdges) do g.Enabled=false end end
+        obj.BoxKey=nil
+        return
+    end
+    local edges=obj.BoxEdges
+    if not edges then
+        edges={};obj.BoxEdges=edges
+        for i,line in ipairs(obj.Lines) do
+            local g=Instance.new("UIGradient");g.Name="XoneScriptK_Edge";g.Parent=line;edges[i]=g
+        end
+    end
+    for _,line in ipairs(obj.Lines) do line.BackgroundColor3=Color3.fromRGB(255,255,255) end
+    local key=obj.BoxKey
+    if key and key[1]==base and key[2]==low and key[3]==angle and key[4]==w and key[5]==h then return end
+    obj.BoxKey={base,low,angle,w,h}
+    local dx,dy=math.cos(math.rad(angle))*w,math.sin(math.rad(angle))*h
+    local span=math.max(.001,math.abs(dx)+math.abs(dy))
+    local function at(a,b)
+        return base:Lerp(low,math.clamp(0.5+((a-.5)*dx+(b-.5)*dy)/span,0,1))
+    end
+    local tl,tr,bl,br=at(0,0),at(1,0),at(0,1),at(1,1)
+    local function set(i,a,b)
+        local grad=edges[i]
+        grad.Color=ColorSequence.new({ColorSequenceKeypoint.new(0,a),ColorSequenceKeypoint.new(1,b)})
+        grad.Rotation=i<=2 and 0 or 90
+        grad.Enabled=true
+    end
+    set(1,tl,tr);set(2,bl,br);set(3,tl,bl);set(4,tr,br)
+end
+
 local XoneScriptKChams = (function()
 -- XoneScriptK Chams · the shader backend is optional, never enabled on import.
 local Players = game:GetService("Players")
@@ -470,7 +507,7 @@ local lp = Players.LocalPlayer
 local rgb = Color3.fromRGB
 local white = Color3.new(1,1,1)
 local KEY_COLOR = rgb(255,0,255)
-local PATTERNS = { Flow=0, Galaxy=1, Plasma=2, Aurora=3, Lava=4, Matrix=5, Grid=6, Vapor=7 }
+local PATTERNS = { Flow=0, Galaxy=1, Plasma=2, Aurora=3, Lava=4, Matrix=5, Grid=6, Vapor=7, Mono=8 }
 
 local VERTEX = [[
 struct VSOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -489,6 +526,7 @@ cbuffer User : register(b1) {
     float3 colorA; float themeId; float3 colorB; float speed;
     float3 colorC; float scale; float3 keyColor; float tolerance;
     float fillAlpha; float intensity; float4 uiRect;
+    float4 body1, body2, body3, body4, body5, body6, body7, body8, body9, body10, body11, body12;
 };
 float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float vnoise(float2 p) {
@@ -549,6 +587,30 @@ float3 vaporFx(float2 p, float t) {
     float scan = 0.8 + 0.2 * step(0.5, frac(p.y * 12.0 - t));
     return col * scan + colorC * pow(saturate(sin(p.x * 2.0 + p.y * 2.0 - t * 1.5)), 12.0) * 0.5;
 }
+// The closest projected body axis wins if two masks overlap.
+void monoBounds(float2 fp, float4 rect, inout float best, inout float level) {
+    if (rect.z < 1.0 || rect.w < 1.0) return;
+    float2 p=(fp-rect.xy)/rect.zw;
+    if (min(p.x,p.y)<-0.03 || max(p.x,p.y)>1.03) return;
+    float score=abs(p.x-0.5)+0.2*abs(p.y-0.5);
+    if (score<best) {best=score;level=saturate(p.y);}
+}
+float3 monoFx(float2 fp) {
+    float best=2.0,level=saturate(fp.y/max(1.0,resolution.y));
+    monoBounds(fp,body1,best,level);
+    monoBounds(fp,body2,best,level);
+    monoBounds(fp,body3,best,level);
+    monoBounds(fp,body4,best,level);
+    monoBounds(fp,body5,best,level);
+    monoBounds(fp,body6,best,level);
+    monoBounds(fp,body7,best,level);
+    monoBounds(fp,body8,best,level);
+    monoBounds(fp,body9,best,level);
+    monoBounds(fp,body10,best,level);
+    monoBounds(fp,body11,best,level);
+    monoBounds(fp,body12,best,level);
+    return lerp(colorA,colorB,level);
+}
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float3 scene = Scene.SampleLevel(Linear, uv, 0).rgb;
     float2 fp = uv * resolution;
@@ -566,17 +628,19 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         else if (id == 4) fill = lavaFx(p, t);
         else if (id == 5) fill = matrixFx(p, t);
         else if (id == 6) fill = gridFx(p, t);
-        else fill = vaporFx(p, t);
+        else if (id == 7) fill = vaporFx(p, t);
+        else fill = monoFx(fp);
         float3 behind = scene * (1.0 - m) + float3(0.04, 0.04, 0.06) * m;
         scene = lerp(behind, fill * intensity, m * fillAlpha);
     }
     return float4(saturate(scene), 1.0);
 }]]
 
-local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.4" }
+local Chams = { Brand="XoneScriptK", Name="XoneScriptKChams", Version="1.6" }
 Chams.__index = Chams
 local function theme(pattern,a,b,c) return { Pattern=pattern, A=a, B=b, C=c } end
 Chams.Themes = {
+    Mono=theme("Mono",white,rgb(0,0,0),white),
     Flow=theme("Flow",rgb(40,90,255),rgb(150,220,255),white),
     Galaxy=theme("Galaxy",rgb(80,40,190),rgb(220,90,230),white),
     Plasma=theme("Plasma",rgb(120,180,255),rgb(200,230,255),white),
@@ -586,8 +650,14 @@ Chams.Themes = {
     Grid=theme("Grid",rgb(60,80,160),rgb(90,230,255),white),
     Vapor=theme("Vapor",rgb(255,110,200),rgb(80,230,255),white),
 }
-Chams.ThemeNames = {"Flow","Galaxy","Plasma","Aurora","Lava","Matrix","Grid","Vapor"}
-local DEFAULTS = { Theme="Plasma", Outline=true, ThroughWalls=true, TeamCheck=false,
+Chams.ThemeNames = {"Flow","Galaxy","Plasma","Aurora","Lava","Matrix","Grid","Vapor","Mono"}
+-- A missing mode means the 1.5 behaviour. The dropdown affects other players only.
+Chams.VisibilityModes={"Hidden Only","Visible Only"}
+function Chams.IsVisibleOnly(o)
+    return o and o.VisibleCheck==true and (o.VisibilityMode=="VisibleOnly" or o.VisibilityMode=="Visible Only")
+end
+local function hiddenOnly(o) return o.VisibleCheck==true and not Chams.IsVisibleOnly(o) end
+local DEFAULTS = { Theme="Mono", OthersMode="Shader", VisibleCheck=false, VisibilityMode="HiddenOnly", Outline=true, ThroughWalls=true, TeamCheck=false,
     MaxDistance=math.huge, SelfChams=false, SelfMode="Shader", UseShader=true }
 local function resolve(value)
     local t = value
@@ -610,7 +680,7 @@ local function limit(n,base,lo,hi)
 end
 local function settings(self)
     local o=self.Options
-    local t=resolve(o.Theme or "Plasma")
+    local t=resolve(o.Theme or "Mono")
     self._theme=t
     self._a,self._b,self._c=t.A,t.B or t.A,t.C or white
     self._speed=limit(o.Speed or t.Speed,1,-10,10)
@@ -621,16 +691,24 @@ end
 function Chams.new(options)
     local o=table.clone(DEFAULTS)
     for k,v in pairs(options or {}) do o[k]=v end
-    local self=setmetatable({Options=o,_enabled=false,_highlights={},_ffOriginal={},
+    local self=setmetatable({Options=o,_enabled=false,_highlights={},_edits={},_mono={},_slices={},_targets={},_ignore={},
         _clock=0,_elapsed=0,_shaderReady=false,_mask={0,0,0,0},_uniforms={},_status="Off"},Chams)
     settings(self)
     return self
 end
 function Chams:IsShaderActive() return self._shaderReady end
-function Chams:GetStatus() return self._status end
+function Chams:GetStatus()
+    if self._enabled and self.Options.VisibleCheck and self.Options.Others~=false then
+        if Chams.IsVisibleOnly(self.Options) then return "Visible only" end
+        if self._wallError then return "Mask unavailable" end
+        return "Hidden areas"
+    end
+    if self._enabled and self.Options.OthersMode~="Shader" and not self._shaderReady then return self.Options.OthersMode end
+    return self._status
+end
 function Chams:_removeShader()
     local shader=self._shader
-    self._shader=nil; self._shaderReady=false; self._uniforms={}
+    self._shader=nil; self._rects=nil; self._shaderReady=false; self._uniforms={}
     if shader and not pcall(function() shader:Remove() end) then pcall(function() shader:Destroy() end) end
 end
 function Chams:_fallback(why)
@@ -655,8 +733,15 @@ function Chams:_push()
     local ok,why=pcall(writeUniforms,self)
     if not ok then self:_fallback(why) end
 end
+local function needsShader(o)
+    if o.UseShader==false then return false end
+    if o.SelfChams and o.SelfMode=="Shader" then return true end
+    if o.Others==false or o.OthersMode~="Shader" then return false end
+    local theme=resolve(o.Theme)
+    return not hiddenOnly(o) or theme.Pattern~="Mono"
+end
 function Chams:_createShader()
-    if self.Options.UseShader==false then self._status="Fallback"; return end
+    if not needsShader(self.Options) then self._status="Fallback"; return end
     local ok,shader=pcall(function() return Drawing.new("Shader") end)
     if not ok or not shader then self:_fallback("Drawing.Shader unavailable");return end
     self._shader=shader;self._status="Loading"
@@ -686,13 +771,272 @@ function Chams:SetMask(x,y,w,h)
     end
     return self
 end
-function Chams:_remove(player)
+-- Per-character bounds and depth-tested coverage. Never apply a whole-character
+-- Highlight or edit the target's materials when only hidden fragments are requested.
+local Surface = {}
+do
+    local function bounds(model,cam)
+        if not cam or not model.PrimaryPart and not model:FindFirstChildWhichIsA("BasePart") then return end
+        local view=cam.ViewportSize
+        if not view or view.X<=0 or view.Y<=0 then return end
+        local cf,size=model:GetBoundingBox()
+        local hx,hy,hz=size.X*.5,size.Y*.5,size.Z*.5
+        local left,top,right,bottom,far=math.huge,math.huge,-math.huge,-math.huge,0
+        for i=0,7 do
+            local v=cf*Vector3.new(i%2==0 and -hx or hx,math.floor(i/2)%2==0 and -hy or hy,i<4 and -hz or hz)
+            local p=cam:WorldToViewportPoint(v)
+            if p.Z<=0.05 then return end
+            left=math.min(left,p.X);top=math.min(top,p.Y)
+            right=math.max(right,p.X);bottom=math.max(bottom,p.Y)
+            far=math.max(far,(v-cam.CFrame.Position).Magnitude)
+        end
+        if right<=0 or bottom<=0 or left>=view.X or top>=view.Y or right-left<1 or bottom-top<1 then return end
+        return left,top,right,bottom,far+1
+    end
+    Surface.bounds=bounds
+    function Surface.clear(self,player)
+        local state=self._slices[player]
+        if state then
+            for _,f in ipairs(state.pool) do f:Destroy() end
+            self._slices[player]=nil
+        end
+    end
+    function Surface.close(self)
+        for player in pairs(self._slices) do Surface.clear(self,player) end
+        if self._wallGui then self._wallGui:Destroy();self._wallGui=nil end
+    end
+    local function hide(s,n)
+        for i=n+1,s.used do s.pool[i].Visible=false end
+        s.used=n
+    end
+    local function layer(self)
+        if self._wallGui and self._wallGui.Parent then return self._wallGui end
+        local parent=lp:FindFirstChildOfClass("PlayerGui") or lp:FindFirstChild("PlayerGui")
+        if not parent then return end
+        local gui=Instance.new("ScreenGui")
+        gui.Name="XoneScriptK_WallMask";gui.IgnoreGuiInset=true;gui.ResetOnSpawn=false
+        gui.DisplayOrder=-2;gui.ZIndexBehavior=Enum.ZIndexBehavior.Global;gui.Parent=parent
+        self._wallGui=gui
+        return gui
+    end
+    local function row(s,n,x,y,w,h,color,alpha)
+        if w<=0 or h<=0 then return n end
+        n+=1
+        local f=s.pool[n]
+        if not f then
+            f=Instance.new("Frame");f.Name="Covered";f.BorderSizePixel=0
+            f.Parent=s.gui;s.pool[n]=f
+        end
+        f.Size=UDim2.fromOffset(w,h);f.Position=UDim2.fromOffset(x,y)
+        f.BackgroundColor3=color;f.BackgroundTransparency=1-alpha;f.Visible=true
+        return n
+    end
+    local function stateFor(self,player,model)
+        local old=self._slices[player]
+        if old and old.model==model and old.gui.Parent then return old end
+        if old then Surface.clear(self,player) end
+        local gui=layer(self);if not gui then return end
+        local target,blocker=RaycastParams.new(),RaycastParams.new()
+        target.FilterType=Enum.RaycastFilterType.Include
+        blocker.FilterType=Enum.RaycastFilterType.Exclude
+        target.IgnoreWater=true;blocker.IgnoreWater=true
+        local s={model=model,gui=gui,target=target,blocker=blocker,used=0,pool={},body={},a={},b={}}
+        self._slices[player]=s
+        return s
+    end
+    local function covered(s,cam,x,y,far)
+        -- First surface of the avatar on this camera ray, not the centre of the limb.
+        local ray=cam:ViewportPointToRay(x,y,0)
+        local o,u=ray.Origin,ray.Direction
+        local front=Workspace:Raycast(o,u*far,s.target)
+        if not front or front.Distance<=0.06 then return false end
+        local dist=front.Distance-0.035
+        local hit=Workspace:Raycast(o,u*dist,s.blocker)
+        if not hit then return false end
+        -- Fail closed on transparent helpers, non-solid panes and other characters.
+        local wall=hit.Instance
+        if wall:IsA("Terrain") then return true end
+        if not wall:IsA("BasePart") or wall.Transparency>0.05 or wall.LocalTransparencyModifier>0.05 then return false end
+        return hit.Distance<dist
+    end
+    local function matches(part)
+        return part:IsA("BasePart") and part.Name~="HumanoidRootPart" and part.Transparency<0.99
+            and part.LocalTransparencyModifier<0.99 and not part:GetAttribute("XoneScriptKESP_MeshCham")
+    end
+    function Surface.fraction(model,part)
+        local head=model:FindFirstChild("Head")
+        local foot=model:FindFirstChild("LeftFoot") or model:FindFirstChild("Left Leg") or model:FindFirstChild("LeftLeg")
+        if not head or not foot then return .5 end
+        local high,low=head.Position.Y,foot.Position.Y
+        if high<=low then return .5 end
+        return math.clamp((high-part.Position.Y)/(high-low),0,1)
+    end
+    function Surface.ramp(val,brightness)
+        local lum=math.clamp((1-val)*brightness,0,1)
+        return Color3.new(lum,lum,lum)
+    end
+    local function render(self,s,model,cam,l,t,r,b,far,mode,base,allowKey,ignore,limitRows)
+        table.clear(s.body)
+        for _,part in ipairs(model:GetDescendants()) do
+            if matches(part) and part.CanQuery~=false then table.insert(s.body,part) end
+        end
+        if #s.body==0 then hide(s,0);return end
+        s.target.FilterDescendantsInstances=s.body
+        s.blocker.FilterDescendantsInstances=ignore
+        local width,height=r-l,b-t
+        local x0,x1=math.max(0,math.floor(l)),math.min(cam.ViewportSize.X,math.ceil(r))
+        local y0,y1=math.max(0,math.floor(t)),math.min(cam.ViewportSize.Y,math.ceil(b))
+        local ny=math.clamp(math.floor((y1-y0)/2),1,limitRows)
+        local nx=math.clamp(math.floor(ny*(x1-x0)/math.max(1,y1-y0)+.5),1,limitRows)
+        nx=math.min(nx,math.max(1,math.floor((x1-x0)/2)))
+        local dx,dy=(x1-x0)/nx,(y1-y0)/ny
+        local upper,lower=s.a,s.b
+        local n=0
+        local mono=self._theme.Pattern=="Mono"
+        local key=allowKey and not mono and mode=="Shader" and self._shaderReady
+        local alpha=key and 1 or self._opacity
+        if self._opacity<=0 then hide(s,0);return end
+        -- Top and bottom corners shared across neighbouring cells, plus a centre test.
+        for j=0,ny do
+            local y=math.floor(y0+j*dy+.5)
+            for i=0,nx do
+                local x=math.floor(x0+i*dx+.5)
+                lower[i]=covered(s,cam,x,y,far)
+            end
+            if j>0 then
+                local yPrev=math.floor(y0+(j-1)*dy+.5)
+                local cy=(y+yPrev)*.5
+                local color=mono and Surface.ramp((cy-t)/height,self._brightness) or (key and KEY_COLOR or base)
+                local start
+                for i=0,nx do
+                    local x=math.floor(x0+i*dx+.5)
+                    local solid=i<nx and upper[i] and upper[i+1] and lower[i] and lower[i+1]
+                        and covered(s,cam,(x+math.floor(x0+(i+1)*dx+.5))*.5,cy,far)
+                    if solid and not start then start=x end
+                    if start and not solid then
+                        n=row(s,n,start,yPrev,x-start,y-yPrev,color,alpha)
+                        start=nil
+                    end
+                end
+            end
+            upper,lower=lower,upper
+        end
+        hide(s,n)
+    end
+    function Surface.draw(self,player,model,mode,flat,ignore,rows)
+        local cam=Workspace.CurrentCamera
+        local l,t,r,b,far=bounds(model,cam)
+        if not l then Surface.clear(self,player);return end
+        local s=stateFor(self,player,model)
+        if not s then return end
+        render(self,s,model,cam,l,t,r,b,far,mode,flat,true,ignore,rows)
+    end
+end
+
+local materials = {ForceField=Enum.Material.ForceField,Neon=Enum.Material.Neon,
+    Glass=Enum.Material.Glass,SmoothPlastic=Enum.Material.SmoothPlastic}
+Chams.Materials={"Shader","ForceField","Neon","Glass","SmoothPlastic"}
+local function revert(part,old)
+    pcall(function()
+        if part.Material==old.appliedMaterial then part.Material=old.material end
+        if part.Color==old.appliedColor then part.Color=old.color end
+    end)
+end
+local function clearMat(self,player)
+    local state=self._edits[player]
+    if not state then return end
+    for part,old in pairs(state.parts) do revert(part,old) end
+    self._edits[player]=nil
+end
+local function clearMono(self,player)
+    local gradients=self._mono[player]
+    if gradients then
+        for _,h in pairs(gradients) do h:Destroy() end
+        self._mono[player]=nil
+    end
+end
+local function clearHighlight(self,player)
     local h=self._highlights[player]
     if h then h:Destroy();self._highlights[player]=nil end
 end
+function Chams:_remove(player)
+    clearHighlight(self,player);clearMat(self,player);clearMono(self,player);Surface.clear(self,player)
+end
+local function applicable(p)
+    return p:IsA("BasePart") and p.Name~="HumanoidRootPart" and not p:GetAttribute("XoneScriptKESP_MeshCham")
+end
+local function updateMat(self,player,model,material)
+    local state=self._edits[player]
+    if state and state.model~=model then clearMat(self,player);state=nil end
+    if not state then state={parts={},model=model};self._edits[player]=state end
+    for part,old in pairs(state.parts) do
+        if not part:IsDescendantOf(model) then revert(part,old);state.parts[part]=nil end
+    end
+    for _,part in ipairs(model:GetDescendants()) do
+        if applicable(part) then
+            local old=state.parts[part]
+            if not old then
+                old={material=part.Material,color=part.Color};state.parts[part]=old
+            else
+                if part.Material~=old.appliedMaterial then old.material=part.Material end
+                if part.Color~=old.appliedColor then old.color=part.Color end
+            end
+            local color=self._theme.Pattern=="Mono" and Surface.ramp(Surface.fraction(model,part),self._brightness) or self._a
+            if part.Material~=material then part.Material=material end
+            if part.Color~=color then part.Color=color end
+            old.appliedColor=part.Color;old.appliedMaterial=part.Material
+        end
+    end
+end
+-- A non-shader client cannot place a UIGradient on a Highlight. Use one grey level
+-- per body part instead of flashing the whole avatar from white to black.
+local function monoParts(self,player,model,depth)
+    local group=self._mono[player]
+    if not group then group={};self._mono[player]=group end
+    for part,h in pairs(group) do
+        if not part:IsDescendantOf(model) then h:Destroy();group[part]=nil end
+    end
+    for _,part in ipairs(model:GetChildren()) do
+        if applicable(part) then
+            local h=group[part]
+            if not h or not h.Parent then
+                h=Instance.new("Highlight");h.Name="XoneScriptK_Gray";h.Adornee=part
+                h.Parent=self._folder;group[part]=h
+            end
+            h.DepthMode=depth;h.FillColor=Surface.ramp(Surface.fraction(model,part),self._brightness)
+            h.FillTransparency=1-self._opacity
+            h.OutlineColor=self._c;h.OutlineTransparency=self.Options.Outline and .45 or 1
+        end
+    end
+end
+local function pushRects(self,targets)
+    if self._theme.Pattern~="Mono" or not self._shaderReady then return end
+    local cam=Workspace.CurrentCamera
+    local n=0
+    for _,p in ipairs(targets) do
+        if p.active and p.mode=="Shader" and not p.wall and cam then
+            local l,t,r,b=Surface.bounds(p.char,cam)
+            if l then
+                n+=1
+                local name="body"..n
+                local prev=self._uniforms[name]
+                local x,y,w,h=math.floor(l),math.floor(t),math.ceil(r-l),math.ceil(b-t)
+                if not prev or x~=prev[1] or y~=prev[2] or w~=prev[3] or h~=prev[4] then
+                    self:_uniform(name,{x,y,w,h})
+                end
+                if n==12 then break end
+            end
+        end
+    end
+    for i=n+1,(self._rects or 12) do self:_uniform("body"..i,{0,0,0,0}) end
+    self._rects=n
+end
 function Chams:_shouldShow(player,char)
     local o=self.Options
-    if player==lp then return o.SelfChams and o.SelfMode~="ForceField" end
+    if player==lp then return o.SelfChams end
+    return Chams.AllowsOther(o,player,char)
+end
+function Chams.AllowsOther(o,player,char)
     if o.Others==false then return false end
     if o.TeamCheck and player.Team~=nil and player.Team==lp.Team then return false end
     if o.Filter then
@@ -706,69 +1050,91 @@ function Chams:_shouldShow(player,char)
     end
     return true
 end
-local function revert(part,original)
-    pcall(function()
-        if part.Material==Enum.Material.ForceField then part.Material=original[1] end
-        if part.Color==original[3] then part.Color=original[2] end
-    end)
-end
-function Chams:_restoreForceField()
-    for part,o in pairs(self._ffOriginal) do revert(part,o) end
-    table.clear(self._ffOriginal)
-    self._character=nil
-end
-function Chams:_updateForceField()
-    local o,char=self.Options,lp.Character
-    if not (o.SelfChams and o.SelfMode=="ForceField" and char and char.Parent) then
-        if self._character then self:_restoreForceField() end
-        return
-    end
-    if self._character~=char then self:_restoreForceField();self._character=char end
-    for part,old in pairs(self._ffOriginal) do
-        if not part:IsDescendantOf(char) then revert(part,old);self._ffOriginal[part]=nil end
-    end
-    for _,part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.Name~="HumanoidRootPart" and not part:GetAttribute("XoneScriptKESP_MeshCham") then
-            local old=self._ffOriginal[part]
-            if not old then old={part.Material,part.Color};self._ffOriginal[part]=old end
-            if part.Material~=Enum.Material.ForceField then part.Material=Enum.Material.ForceField end
-            if part.Color~=self._a then part.Color=self._a end
-            old[3]=part.Color
-        end
-    end
-end
 local function pulse(a,b,t,speed,brightness)
     local color=a:Lerp(b,(math.sin(t*speed*2)+1)*0.5)
     if brightness==1 then return color end
     return Color3.new(math.min(color.R*brightness,1),math.min(color.G*brightness,1),math.min(color.B*brightness,1))
 end
-function Chams.PreviewColor(o,clock)
-    local t=resolve(o.Theme or "Plasma")
+function Chams.PreviewColor(o,clock,model,part)
+    local t=resolve(o.Theme or "Mono")
+    if t.Pattern=="Mono" then
+        return Surface.ramp(model and part and Surface.fraction(model,part) or 0.5,limit(o.Brightness or t.Brightness,1,0,5))
+    end
     return pulse(t.A,t.B or t.A,clock,limit(o.Speed or t.Speed,1,-10,10),limit(o.Brightness or t.Brightness,1,0,5))
 end
 function Chams:Refresh()
     if not self._enabled then return self end
     local o=self.Options
     local flat=pulse(self._a,self._b,self._clock,self._speed,self._brightness)
-    local depth=o.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    local normalDepth=o.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    local visibleOnly=Chams.IsVisibleOnly(o)
+    local wallOnly=hiddenOnly(o)
+    local targets,ignore=self._targets,self._ignore
+    table.clear(ignore)
+    local total,hidden=0,0
     for _,player in ipairs(Players:GetPlayers()) do
         local char=player.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
+        if char then ignore[#ignore+1]=char end
         if char and char.Parent and (not hum or hum.Health>0) and self:_shouldShow(player,char) then
-            local h=self._highlights[player]
-            if not h or not h.Parent then
-                if h then h:Destroy() end
-                h=Instance.new("Highlight");h.Name="XoneScriptKChams_Highlight"
-                h.Parent=self._folder; self._highlights[player]=h
-            end
-            local shaded=self._shaderReady and self._opacity>0 and (player~=lp or o.SelfMode=="Shader")
-            h.Adornee=char; h.DepthMode=depth
-            h.FillColor=shaded and KEY_COLOR or flat
-            h.FillTransparency=shaded and 0 or 1-self._opacity*0.75
-            h.OutlineColor=self._c; h.OutlineTransparency=o.Outline and 0.3 or 1
+            total+=1
+            local entry=targets[total] or {}
+            targets[total]=entry
+            entry.player,entry.char,entry.active=player,char,true
+            entry.mode=player==lp and o.SelfMode or o.OthersMode
+            entry.wall=player~=lp and wallOnly
+            if entry.wall then hidden+=1 end
         else self:_remove(player) end
     end
-    self:_updateForceField()
+    for j=#targets,total+1,-1 do targets[j]=nil end
+    if self._shaderReady and self._theme.Pattern=="Mono" then
+        local ok,err=pcall(pushRects,self,targets)
+        if not ok then self:_fallback(err) end
+    end
+    local rows=math.clamp(math.floor(math.sqrt(1800/math.max(1,hidden))),7,36)
+    for _,entry in ipairs(targets) do
+        local player,char=entry.player,entry.char
+        if entry.wall then
+            -- Never mix the full silhouette into a partial result, even if ray queries fail.
+            clearHighlight(self,player);clearMat(self,player);clearMono(self,player)
+            if self._opacity==0 then Surface.clear(self,player)
+            else
+                local ok,err=pcall(Surface.draw,self,player,char,entry.mode,flat,ignore,rows)
+                if not ok then
+                    Surface.clear(self,player)
+                    if not self._wallError then warn("[XoneScriptK] Wall mask unavailable: "..tostring(err)) end
+                    self._wallError=true
+                end
+            end
+        else
+            Surface.clear(self,player)
+            -- Occluded clips highlights (fill AND outline) against the depth buffer, not the root point.
+            -- Native material overrides already obey the renderer's normal depth test.
+            local depth=(visibleOnly and player~=lp) and Enum.HighlightDepthMode.Occluded or normalDepth
+            local mat=materials[entry.mode]
+            if mat then
+                clearHighlight(self,player);clearMono(self,player)
+                updateMat(self,player,char,mat)
+            elseif not self._shaderReady and self._theme.Pattern=="Mono" then
+                clearHighlight(self,player);clearMat(self,player)
+                monoParts(self,player,char,depth)
+            else
+                clearMono(self,player);clearMat(self,player)
+                local h=self._highlights[player]
+                if not h or not h.Parent then
+                    if h then h:Destroy() end
+                    h=Instance.new("Highlight");h.Name="XoneScriptKChams_Highlight"
+                    h.Parent=self._folder;self._highlights[player]=h
+                end
+                local shaded=self._shaderReady and self._opacity>0
+                h.Adornee=char;h.DepthMode=depth
+                h.FillColor=shaded and KEY_COLOR or flat
+                h.FillTransparency=shaded and 0 or 1-self._opacity*0.75
+                h.OutlineColor=self._c;h.OutlineTransparency=o.Outline and 0.3 or 1
+            end
+        end
+    end
+    if hidden==0 and self._wallGui then Surface.close(self) end
     return self
 end
 function Chams:Enable()
@@ -779,7 +1145,8 @@ function Chams:Enable()
     self._folder=folder
     self._heartbeat=RunService.Heartbeat:Connect(function(dt)
         self._clock+=dt; self._elapsed+=dt
-        if self._elapsed>=1/30 then self._elapsed=self._elapsed%(1/30); self:Refresh() end
+        local step=hiddenOnly(self.Options) and 1/24 or 1/30
+        if self._elapsed>=step then self._elapsed=self._elapsed%step; self:Refresh() end
     end)
     self._removing=Players.PlayerRemoving:Connect(function(player) self:_remove(player) end)
     self:_createShader()
@@ -791,7 +1158,10 @@ function Chams:Disable()
     self._heartbeat:Disconnect(); self._removing:Disconnect()
     self._heartbeat=nil; self._removing=nil
     for player in pairs(self._highlights) do self:_remove(player) end
-    self:_restoreForceField()
+    for player in pairs(self._edits) do clearMat(self,player) end
+    for player in pairs(self._mono) do clearMono(self,player) end
+    Surface.close(self)
+    table.clear(self._targets);table.clear(self._ignore)
     self:_removeShader()
     self._folder:Destroy(); self._folder=nil; self._status="Off"
     return self
@@ -804,8 +1174,8 @@ function Chams:Configure(options)
     local o=table.clone(DEFAULTS)
     for k,v in pairs(options) do o[k]=v end
     resolve(o.Theme)
-    local restart=self._enabled and self.Options.UseShader~=o.UseShader
-    self.Options=o; settings(self)
+    local restart=self._enabled and needsShader(self.Options)~=needsShader(o)
+    self.Options=o; self._wallError=nil; settings(self)
     if self._enabled then
         if restart then self:_removeShader(); self:_createShader() end
         if self._folder.Parent~=(o.Parent or Workspace) then self._folder.Parent=o.Parent or Workspace end
@@ -827,7 +1197,7 @@ XoneScriptKESP.Chams = XoneScriptKChams
 local ShaderBridge = {}
 do
     local instance,window,library,mask
-    local lastOptions,lastUseOthers,lastVersion
+    local lastOptions,lastUseOthers,lastVersion,lastType,lastWall,lastMode
     local function updateMask()
         if not instance then return end
         if mask then
@@ -853,12 +1223,22 @@ do
         local c=ESPConfig.Chams
         local o=c and c.Shader
         local useOthers=ESPConfig.Players~=false
-        if not (ScreenGui and ESPConfig.Enabled and c and c.Enabled and c.Type=="Shader" and o and (useOthers or o.SelfChams)) then
+        local useWall=o and o.VisibleCheck and not XoneScriptKChams.IsVisibleOnly(o)
+        if not (ScreenGui and ESPConfig.Enabled and c and c.Enabled and o and (c.Type=="Shader" or useWall) and (useOthers or o.SelfChams)) then
             if instance then ShaderBridge.stop() end
             return
         end
-        if not instance or o~=lastOptions or useOthers~=lastUseOthers or lastVersion~=_configVersion then
+        if not instance or o~=lastOptions or useOthers~=lastUseOthers or lastVersion~=_configVersion or lastType~=c.Type or lastWall~=o.VisibleCheck or lastMode~=o.VisibilityMode then
             local opts=table.clone(o);opts.Others=useOthers
+            lastType,lastWall,lastMode=c.Type,o.VisibleCheck,o.VisibilityMode
+            if c.Type~="Shader" then
+                opts.UseShader=false;opts.SelfChams=false
+                local legacy=c[c.Type]
+                local color=legacy and (legacy.FillColor or legacy.Color) or Color3.fromRGB(255,255,255)
+                opts.Theme={Pattern="Flow",A=color,B=color,C=color}
+                opts.Opacity=1-((legacy and (legacy.FillTransparency or legacy.Transparency)) or 0.25)
+                if opts.Opacity<=0 then opts.Opacity=0.75 end
+            end
             if instance then
                 instance:Configure(opts)
             else
@@ -886,7 +1266,8 @@ do
     function XoneScriptKESP:GetChamsStatus()
         local c=ESPConfig.Chams
         if not ScreenGui or not ESPConfig.Enabled or not c.Enabled then return "Off" end
-        if c.Type~="Shader" then return c.Type end
+        if c.Type~="Shader" and not c.Shader.VisibleCheck then return c.Type end
+        if c.Type~="Shader" and XoneScriptKChams.IsVisibleOnly(c.Shader) then return "Visible only" end
         return instance and instance:GetStatus() or "Off"
     end
     function XoneScriptKESP:SetChamsTheme(value)
@@ -928,12 +1309,12 @@ do
             end
         end
         local o=c.Shader
-        local tint=XoneScriptKChams.PreviewColor(o,now)
+        local mat=Enum.Material[o.OthersMode=="Shader" and "SmoothPlastic" or (o.OthersMode or "SmoothPlastic")]
         local alpha=math.clamp(tonumber(o.Opacity) or 0.92,0,1)
         for part,original in pairs(p.ChamParts) do
             if part.Parent and original[1] then
-                part.Color=original[1]:Lerp(tint,alpha)
-                part.Material=alpha>0 and Enum.Material.SmoothPlastic or original[2]
+                part.Color=original[1]:Lerp(XoneScriptKChams.PreviewColor(o,now,model,part),alpha)
+                part.Material=alpha>0 and mat or original[2]
             end
         end
     end
@@ -1504,7 +1885,10 @@ local UpdateESPObj = LPHNoVirtualize(function(
 	local isDead       = (humanoid and humanoid.Health <= 0)
 	local chamsEnabled = GetCfg("Chams.Enabled")
 	-- Shader owns its own Highlights. Release the old type before displaying it.
-	if chamsEnabled and not isDead and GetCfg("Chams.Type")~="Shader" then
+    local check=playerOwner and playerOwner~=LocalPlayer and ESPConfig.Chams.Enabled and ESPConfig.Chams.Shader
+    local visibleOnly=check and XoneScriptKChams.IsVisibleOnly(check)
+    if chamsEnabled and not isDead and GetCfg("Chams.Type")~="Shader"
+        and (not check or not check.VisibleCheck or (visibleOnly and XoneScriptKChams.AllowsOther(check,playerOwner,instance))) then
 		local chamType = GetCfg("Chams.Type")
 
 		if chamType == "Highlight" and (instance:IsA("Model") or instance:IsA("BasePart")) then
@@ -1517,7 +1901,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 			h.FillTransparency   = GetCfg("Chams.Highlight.FillTransparency")
 			h.OutlineColor       = GetCfg("Chams.Highlight.OutlineColor")
 			h.OutlineTransparency= GetCfg("Chams.Highlight.OutlineTransparency")
-			h.DepthMode          = GetCfg("Chams.Highlight.VisibleCheck") and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+			h.DepthMode          = (visibleOnly or GetCfg("Chams.Highlight.VisibleCheck")) and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
 			h.Enabled            = true
 			if espObj.Adornments then for _, a in pairs(espObj.Adornments) do a.Visible=false end end
 
@@ -1558,7 +1942,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					end
 					a.Adornee    = p; a.Size = p.Size; a.Color3 = finalColor
 					a.Transparency = GetCfg("Chams.Adornment.Transparency")
-					a.AlwaysOnTop  = GetCfg("Chams.Adornment.AlwaysOnTop")
+					a.AlwaysOnTop  = not visibleOnly and GetCfg("Chams.Adornment.AlwaysOnTop")
 					a.ZIndex=10; a.Visible=true
 				end
 			end
@@ -1616,7 +2000,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					hl.FillTransparency   = GetCfg("Chams.MeshChams.FillTransparency")
 					hl.OutlineColor       = GetCfg("Chams.MeshChams.OutlineColor")
 					hl.OutlineTransparency= GetCfg("Chams.MeshChams.OutlineTransparency")
-					hl.DepthMode          = GetCfg("Chams.MeshChams.VisibleCheck") and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+					hl.DepthMode          = (visibleOnly or GetCfg("Chams.MeshChams.VisibleCheck")) and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
 					hl.Enabled            = true
 				end
 			end
@@ -1861,6 +2245,8 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		espObj.CornerOutlines[i].BackgroundTransparency=0
 		espObj.CornerLines[i].BackgroundColor3=boxColor; espObj.CornerOutlines[i].BackgroundColor3=outlineColor
 	end
+
+	boxStops(espObj,boxesEnabled and not useCornerBoxes,boxColor,x,y,sx,sy)
 
 	-- Animated fill, independent of the outline style.
 	if boxesEnabled and GetCfg("BoxFill.Enabled") then
