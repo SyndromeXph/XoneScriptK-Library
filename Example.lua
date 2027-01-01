@@ -1,10 +1,10 @@
 local Repository = "https://raw.githubusercontent.com/SyndromeXph/XoneScriptK-Library/refs/heads/main/"
 local Library = loadstring(game:HttpGet(Repository .. "lib.luau"))()
 local ESP = loadstring(game:HttpGet(Repository .. "esplib.lua"))()
-if not ESP.Chams or not ESP.Chams.NativeVisibility then
+if not ESP.GetRenderStats then
     ESP:Unload()
     Library:Unload()
-    error("Please update esplib.lua to 1.8 or run Try_Chams.lua.")
+    error("Please update esplib.lua to 1.9 or run Try_Performance.lua.")
 end
 Library:SetESP(ESP)
 Library:OnUnload(function() ESP:Unload() end)
@@ -80,7 +80,7 @@ Params:AddDropdown("MyDropdown", {
 })
 Params:AddDropdown("MyMultiDropdown", {
     Text = "Multi Dropdown", Values = { "ESP", "Tracers", "Boxes", "Names" },
-    Multi = true, Default = { ESP = true, Boxes = true },
+    Multi = true, Default = {},
 })
 Params:AddInput("MyTextbox", { Text = "Textbox", Placeholder = "type here..." })
 
@@ -120,40 +120,52 @@ ListActions:AddButton("Refresh List", function()
 end)
 ListActions:AddButton({ Text = "Destroy List", Confirm = true, Func = function() List:Destroy() end })
 
-local Preview
+-- 预览只在主动勾选后启用；与游戏内总开关互不影响。
+local Preview, previewSection
+local previewOn, previewBound = false, false
+local inactive = {} -- no real tab matches this when the desktop preview is off
 if Library.IsMobile then
-    Preview = Visuals:AddRightGroupbox("Preview"):Preview({ Height = 275 })
+    previewSection = Visuals:AddRightGroupbox("Preview")
+    previewSection.Frame.Visible = false
+    Preview = previewSection:Preview({ Height = 275 })
 else
-    Preview = Library:PreviewWindow({ Title = "Preview", Width = 240, Height = 277, Window = Window, BindTab = Visuals })
+    Preview = Library:PreviewWindow({ Title = "Preview", Width = 240, Height = 277, Window = Window, Visible = false })
     Preview:PositionNextTo(Window)
-    Preview:SyncWithWindow(Window)
 end
-
--- 预览独立于总开关。以下是示例预设，不会改动模块原始开关。
+Preview.Container.Visible = false
 ESP:BindChamsWindow(Window, Library)
 local cfg = ESP:GetConfig()
--- 与参考图一致：白色全框、内外黑描边。角框和全框共用当前填充。
-cfg.Glow = true
-cfg.Chams.Type = "Shader" -- 仅示例预选新类型；总开关和 Chams 仍然默认关闭。
-cfg.Names, cfg.Distance.Enabled = true, true
-cfg.Boxes, cfg.BoxFill.Enabled, cfg.Skeleton.Enabled = true, true, true
-cfg.BoxFill.Gradient.Mode, cfg.BoxFill.Opacity = "Both", 0.5
+cfg.BoxFill.Opacity, cfg.BoxFill.Gradient.Mode = 0.5, "Both"
 local function refresh()
-    local demo = table.clone(cfg)
-    demo.Enabled = true
-    -- The main library uses a square placeholder for Chams. Let the ESP preview tint the clone instead.
-    demo.Chams = { Enabled = false } -- No square placeholder on the model.
-    Preview.Settings.Glow = cfg.Boxes and cfg.Glow
-    Preview.Settings.GlowColorHigh.Color = cfg.GlowColor
-    Preview.Settings.GlowColorLow.Color = cfg.GlowColor
-    Preview:SyncFromESP(demo)
+    if previewOn then
+        local demo = table.clone(cfg)
+        demo.Enabled, demo.Chams = true, { Enabled = false }
+        Preview.Settings.Glow = cfg.Boxes and cfg.Glow
+        Preview.Settings.GlowColorHigh.Color, Preview.Settings.GlowColorLow.Color = cfg.GlowColor, cfg.GlowColor
+        Preview:SyncFromESP(demo)
+        if not previewBound then
+            assert(ESP:BindVisualPreview(Preview, Library))
+            previewBound = true
+        end
+    elseif previewBound then
+        ESP:BindVisualPreview(nil)
+        previewBound = false
+        Preview:Set("Enabled", false)
+    end
     ESP:InvalidateCache()
 end
 local function bind(group, key)
     return function(value) group[key] = value; refresh() end
 end
 local Main = Visuals:AddLeftGroupbox("ESP")
-Main:AddToggle("ESPEnabled", { Text = "Enabled", Default = cfg.Enabled, Callback = bind(cfg, "Enabled") })
+Main:AddToggle("ESPEnabled", { Text = "Enabled", Default = false, Callback = bind(cfg, "Enabled") })
+Main:AddToggle("ESPPreview", { Text = "Preview", Default = false, Callback = function(on)
+    previewOn = on
+    Preview.Container.Visible = on
+    if previewSection then previewSection.Frame.Visible = on
+    else Preview:SyncWithTab(Window, on and Visuals or inactive) end
+    refresh()
+end })
 local Box = Main:AddToggle("ESPBox", { Text = "Box", Default = cfg.Boxes, Callback = bind(cfg, "Boxes") })
 Box:AddColorPicker("ESPBoxColorHigh", { Default = cfg.BoxColor, Callback = bind(cfg, "BoxColor") })
 Main:AddDropdown("ESPBoxType", { Text = "Box Style", Values = { "Normal", "Corner" },
@@ -173,14 +185,16 @@ Chams:AddDropdown("ESPChamsTheme", { Text = "Theme", Values = ESP.Chams.ThemeNam
     Default = fx.Theme, Callback = bind(fx, "Theme") })
 Chams:AddToggle("ESPUseShader", { Text = "Use Shader", Default = fx.UseShader, Callback = bind(fx, "UseShader") })
 local backend = Chams:AddLabel("Renderer: Off")
-local previous, elapsed = nil, 0
-Library:Connection(game:GetService("RunService").Heartbeat, function(dt)
-    elapsed = elapsed + dt
-    if elapsed < 0.25 then return end
-    elapsed = 0
-    local status = ESP:GetChamsStatus()
-    if status ~= previous then backend:SetText("Renderer: " .. status); previous = status end
-end)
+local function updateStatus()
+    if not Library.Unloaded and not Window.Destroyed then backend:SetText("Renderer: " .. ESP:GetChamsStatus()) end
+end
+for _, id in ipairs({"ESPChams", "ESPEnabled", "ESPUseShader", "ESPChamsType"}) do
+    local control = Library.Toggles[id] or Library.Options[id]
+    control:OnChanged(function()
+        updateStatus()
+        if ESP:GetChamsStatus() == "Loading" then task.delay(0.6, updateStatus) end
+    end)
+end
 local function number(key, low, high, step, digits)
     Chams:AddSlider("ESPChams" .. key, { Text = key, Min = low, Max = high, Step = step, Rounding = digits,
         Default = fx[key], Callback = bind(fx, key) })
@@ -263,10 +277,36 @@ Toggles.ESPEnabled:OnChanged(function(v) if Toggles.ESPMaster.Value ~= v then To
 Options.ESPMainColor:OnChanged(function(v)
     Options.ESPBoxColorHigh:SetValueRGB(v)
 end)
+-- One-shot client frame timing. RenderStepped measures the entire client, not only ESP.
+local meter
+Library:OnUnload(function() if meter then meter:Disconnect(); meter = nil end end)
+Main:AddButton("Test FPS (10s)", function()
+    if meter then return end
+    local samples, elapsed, slow = {}, 0, 0
+    Library:Notify("Sampling 10s after a 2s warm-up. You can hide the menu.", 2)
+    local warm = 2
+    meter = game:GetService("RunService").RenderStepped:Connect(function(dt)
+        if not dt or dt <= 0 then return end
+        if warm > 0 then warm -= dt; return end
+        samples[#samples+1] = dt
+        elapsed += dt
+        if dt > 1/90 + 0.000001 then slow += 1 end
+        if elapsed < 10 then return end
+        meter:Disconnect(); meter = nil
+        task.defer(function()
+            if Library.Unloaded then return end
+            table.sort(samples)
+            local n = #samples
+            local p95 = samples[math.ceil(n * .95)] * 1000
+            local result = string.format("%.1f FPS | P95 %.2f ms | >11.11ms: %d/%d", n / elapsed, p95, slow, n)
+            print("[XoneScriptK] " .. result)
+            Library:Notify(result, 8)
+        end)
+    end)
+end)
 Main:AddButton("Unload", function() Library:Unload() end)
 Preview:SetText("Name", "XoneScriptK")
 refresh()
-assert(ESP:BindVisualPreview(Preview, Library))
 
 local Demo = Misc:AddLeftGroupbox("Demo")
 local Tabbox = Demo:AddTabbox()
@@ -302,5 +342,15 @@ Menu:Bind()
 Settings:ApplySettings()
 ThemeManager:ApplyToTab(Settings)
 SaveManager:ApplyToTab(Settings)
-SaveManager:LoadAutoloadConfig()
+-- Startup only: ignore saved ESP switches. Keep colours, styles and non-ESP settings.
+-- Explicitly loading a saved profile later still restores the user's selections.
+local oldIgnore = SaveManager.Ignore
+SaveManager.Ignore = table.clone(oldIgnore)
+for id in pairs(Toggles) do
+    if id:sub(1, 3) == "ESP" then SaveManager.Ignore[id] = true end
+end
+SaveManager.Ignore.MyMultiDropdown = true
+local ok, reason = pcall(SaveManager.LoadAutoloadConfig, SaveManager)
+SaveManager.Ignore = oldIgnore
+if not ok then warn("[XoneScriptK] Autoload: " .. tostring(reason)) end
 return Library, ESP, Preview
