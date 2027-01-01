@@ -1,3 +1,4 @@
+-- XoneScriptK | ESP
 if not LPH_OBFUSCATED then
 	LPH_JIT = LPH_JIT or function(...) return ... end
 	LPH_JIT_MAX = LPH_JIT_MAX or function(...) return ... end
@@ -24,28 +25,27 @@ local WtS              = Camera.WorldToViewportPoint
 local UIContainer      = gethui and gethui() or CoreGui
 local BootstrapPlayers = Players
 local LPHNoVirtualize  = LPH_NO_VIRTUALIZE
-local ESP              = {}
+local XoneScriptKESP = { Brand = "XoneScriptK", Name = "XoneScriptKESP", Version = "1.1" }
 local ChamsContainer, MeshChamsFolder, ScreenGui
 local PlayerRemovingConnection, InputBeganConnection
 local CurrentRunId = HttpService:GenerateGUID(false)
-local version = "1.1"
-print(version or "fail")
+print("[XoneScriptK] ESP v" .. XoneScriptKESP.Version)
 
-if getgenv().HydrogenESP_Unload then pcall(getgenv().HydrogenESP_Unload) end
+if getgenv().XoneScriptKESP_Unload then pcall(getgenv().XoneScriptKESP_Unload) end
 
-local oldChams = UIContainer:FindFirstChild("HydrogenESP_Chams")
+local oldChams = UIContainer:FindFirstChild("XoneScriptKESP_Chams")
 if oldChams then pcall(function() oldChams:Destroy() end) end
 
-local oldMeshFolder = Workspace:FindFirstChild("HydrogenESP_MeshChams")
+local oldMeshFolder = Workspace:FindFirstChild("XoneScriptKESP_MeshChams")
 if oldMeshFolder then pcall(function() oldMeshFolder:Destroy() end) end
 
 -- ─── Mesh-cham artifact detection ────────────────────────────────────────────
 local function IsMeshChamArtifact(obj)
 	if not obj then return false end
-	if obj:GetAttribute("HydrogenESP_MeshCham") == true then return true end
-	if obj:IsA("Model")    and obj.Name == "ChamShells"         then return true end
-	if obj:IsA("BasePart") and obj.Name:match("^ChamShell_")    then return true end
-	if obj:IsA("Highlight") and obj.Name == "ChamShellHighlight" then return true end
+	if obj:GetAttribute("XoneScriptKESP_MeshCham") == true then return true end
+	if obj:IsA("Model")    and obj.Name == "XoneScriptKESP_ChamShells"         then return true end
+	if obj:IsA("BasePart") and obj.Name:match("^XoneScriptKESP_ChamShell_")    then return true end
+	if obj:IsA("Highlight") and obj.Name == "XoneScriptKESP_ChamShellHighlight" then return true end
 	return false
 end
 
@@ -72,21 +72,21 @@ end
 local function EnsureRootInstances()
 	if not ChamsContainer or not ChamsContainer.Parent then
 		ChamsContainer = Instance.new("Folder")
-		ChamsContainer.Name = "HydrogenESP_Chams"
+		ChamsContainer.Name = "XoneScriptKESP_Chams"
 		ChamsContainer.Parent = UIContainer
 	end
 	if not MeshChamsFolder or not MeshChamsFolder.Parent then
 		MeshChamsFolder = Instance.new("Folder")
-		MeshChamsFolder.Name = "HydrogenESP_MeshChams"
+		MeshChamsFolder.Name = "XoneScriptKESP_MeshChams"
 		MeshChamsFolder.Parent = Workspace
 	end
 	if not ScreenGui or not ScreenGui.Parent then
 		ScreenGui = Instance.new("ScreenGui")
-		ScreenGui.Name = "HydrogenESP"
+		ScreenGui.Name = "XoneScriptKESP"
 		ScreenGui.ResetOnSpawn = false
 		ScreenGui.IgnoreGuiInset = true
 		ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-		getgenv().HydrogenESP_UI = ScreenGui
+		getgenv().XoneScriptKESP_UI = ScreenGui
 		local ok = pcall(function() ScreenGui.Parent = CoreGui end)
 		if not ok then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 	end
@@ -125,7 +125,7 @@ local ESPConfig = {
 		Enabled = false, Color = Color3.fromRGB(255,255,255), Transparency = 0.9,
 		Gradient = {
 			Enabled = true,
-			Color1 = Color3.fromRGB(180,255,255), Color2 = Color3.fromRGB(0,255,255), Color3 = Color3.fromRGB(0,120,255),
+			Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(128,128,128), Color3 = Color3.fromRGB(0,0,0),
 			Rotation = 90, Animated = false, Speed = 125, Direction = "Right",
 			Alpha1 = 0.1, Alpha2 = 0.3, Alpha3 = 0.5,
 		},
@@ -138,7 +138,7 @@ local ESPConfig = {
 		Outline = { Style = "Full", Color = Color3.fromRGB(0,0,0) },
 		Gradient = {
 			Enabled = true,
-			Color1 = Color3.fromRGB(0,255,0), Color2 = Color3.fromRGB(255,255,0), Color3 = Color3.fromRGB(255,0,0),
+			Color1 = Color3.fromRGB(255,255,255), Color2 = Color3.fromRGB(128,128,128), Color3 = Color3.fromRGB(0,0,0),
 		},
 	},
 
@@ -203,7 +203,7 @@ local ESPConfig = {
 				Boxes = true, BoxColor = Color3.fromRGB(255,150,0), BoxThickness = 1.5,
 				BoxFill = {
 					Enabled = true, Color = Color3.fromRGB(255,150,0), Transparency = 0.8,
-					Gradient = { Enabled=true, Color1=Color3.fromRGB(255,150,0), Color2=Color3.fromRGB(255,255,255), Color3=Color3.fromRGB(255,150,0), Rotation=0, Animated=true, Speed=90, Direction="Left" },
+					Gradient = { Enabled=true, Color1=Color3.fromRGB(255,255,255), Color2=Color3.fromRGB(128,128,128), Color3=Color3.fromRGB(0,0,0), Rotation=0, Animated=true, Speed=90, Direction="Left" },
 				},
 				TextColor = Color3.fromRGB(255,200,50), TextSize = 12, TextOutline = true, TextGap = 4, Font = "Proggy Clean",
 				Distance  = { Enabled=true, Unit="Meters", Ending="m", Gap=5, Color=Color3.fromRGB(255,200,50) },
@@ -221,7 +221,7 @@ local ESPConfig = {
 					Enabled=true, Position="Bottom", SideGap=2, Width=2, ShowText=true,
 					TextFollowBar=true, HideWhenFullHP=false, FollowGradientColorText=true,
 					Outline   = { Style="Full", Color=Color3.fromRGB(0,0,0) },
-					Gradient  = { Enabled=true, Color1=Color3.fromRGB(0,255,0), Color2=Color3.fromRGB(255,255,0), Color3=Color3.fromRGB(255,0,0) },
+					Gradient  = { Enabled=true, Color1=Color3.fromRGB(255,255,255), Color2=Color3.fromRGB(128,128,128), Color3=Color3.fromRGB(0,0,0) },
 				},
 				Skeleton = { Enabled=false, Color=Color3.fromRGB(255,255,255), Outline=true, OutlineColor=Color3.fromRGB(0,0,0) },
 			},
@@ -350,7 +350,7 @@ local FontLoadingCapable = writefile and isfile and getcustomasset
 
 local function LoadCustomFont(Name, Link)
 	if not FontLoadingCapable then return end
-	local fn = Name:gsub("%s+","")
+	local fn = "XoneScriptKESP_" .. Name:gsub("%s+","")
 	local okDL, data = pcall(function() return game:HttpGet(Link) end)
 	if not okDL or not data or data == "" then return end
 	local okWrite = pcall(writefile, fn..".ttf", data)
@@ -527,7 +527,7 @@ local CreateESPObj = LPHNoVirtualize(function(name)
 
 	local container = Instance.new("Frame")
 	container.BackgroundTransparency = 1
-	container.Name   = "ESPObj"
+	container.Name   = "XoneScriptKESP_Obj"
 	container.Parent = ScreenGui
 	espObj.Container = container
 
@@ -760,7 +760,7 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					idx = idx + 1
 					local a = espObj.Adornments[idx]
 					if not a then
-						a = Instance.new("BoxHandleAdornment"); a.Name="Cham"; a.Parent=ChamsContainer
+						a = Instance.new("BoxHandleAdornment"); a.Name="XoneScriptKESP_Cham"; a.Parent=ChamsContainer
 						espObj.Adornments[idx] = a
 					end
 					a.Adornee    = p; a.Size = p.Size; a.Color3 = finalColor
@@ -788,18 +788,18 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					local bodyParts = (hInst and hInst.RigType == Enum.HumanoidRigType.R15) and r15Parts or r6Parts
 
 					local shellModel = Instance.new("Model")
-					shellModel.Name = "ChamShells"
-					shellModel:SetAttribute("HydrogenESP_MeshCham", true)
-					shellModel:SetAttribute("HydrogenESP_RunId",    CurrentRunId)
+					shellModel.Name = "XoneScriptKESP_ChamShells"
+					shellModel:SetAttribute("XoneScriptKESP_MeshCham", true)
+					shellModel:SetAttribute("XoneScriptKESP_RunId",    CurrentRunId)
 					shellModel.Parent = instance
 
 					for _, partName in ipairs(bodyParts) do
 						local realPart = instance:FindFirstChild(partName)
 						if realPart and realPart:IsA("BasePart") then
 							local shell = Instance.new("Part")
-							shell.Name = "ChamShell_"..partName
-							shell:SetAttribute("HydrogenESP_MeshCham", true)
-							shell:SetAttribute("HydrogenESP_RunId",    CurrentRunId)
+							shell.Name = "XoneScriptKESP_ChamShell_"..partName
+							shell:SetAttribute("XoneScriptKESP_MeshCham", true)
+							shell:SetAttribute("XoneScriptKESP_RunId",    CurrentRunId)
 							shell.Size=realPart.Size*1.015; shell.Transparency=0.9999999
 							shell.CastShadow=false; shell.CanCollide=false; shell.CanQuery=false
 							shell.CanTouch=false; shell.Anchored=false; shell.Massless=true
@@ -810,9 +810,9 @@ local UpdateESPObj = LPHNoVirtualize(function(
 					end
 
 					local hl = Instance.new("Highlight")
-					hl.Name="ChamShellHighlight"
-					hl:SetAttribute("HydrogenESP_MeshCham",true)
-					hl:SetAttribute("HydrogenESP_RunId",   CurrentRunId)
+					hl.Name="XoneScriptKESP_ChamShellHighlight"
+					hl:SetAttribute("XoneScriptKESP_MeshCham",true)
+					hl:SetAttribute("XoneScriptKESP_RunId",   CurrentRunId)
 					hl.Adornee=shellModel; hl.Parent=shellModel
 					espObj.MeshShell=shellModel; espObj.MeshHighlight=hl
 				end
@@ -1195,8 +1195,10 @@ local UpdateESPObj = LPHNoVirtualize(function(
 		local followColorText=showText and GetCfg("HealthBar.FollowGradientColorText")
 		local healthColor=Color3.fromHSV(healthPercent*0.3,1,1)
 
-		if gradientEnabled and not isHorizontal then
-			espObj.HealthGradient.Rotation=90; espObj.HealthBar.BackgroundColor3=Color3.fromRGB(255,255,255)
+		espObj.HealthGradient.Enabled = gradientEnabled
+		if gradientEnabled then
+			espObj.HealthGradient.Rotation = isHorizontal and 0 or 90
+			espObj.HealthBar.BackgroundColor3 = Color3.fromRGB(255,255,255)
 			if followColorText then
 				if healthPercent>0.5 then
 					local ratio=(1-healthPercent)*2
@@ -1596,8 +1598,8 @@ local function RuntimeStep()
 	end
 end
 
--- ─── ESP API ─────────────────────────────────────────────────────────────────
-function ESP:Unload()
+-- ─── XoneScriptKESP API ─────────────────────────────────────────────────────────────────
+function XoneScriptKESP:Unload()
 	for inst, data in pairs(TrackedInstances) do
 		if data.ChildConnections then for _,conn in ipairs(data.ChildConnections) do conn:Disconnect() end end
 		if data.espObj then data.espObj:Destroy() end
@@ -1605,16 +1607,16 @@ function ESP:Unload()
 	end
 	if PlayerRemovingConnection then PlayerRemovingConnection:Disconnect(); PlayerRemovingConnection=nil end
 	if InputBeganConnection     then InputBeganConnection:Disconnect();     InputBeganConnection=nil end
-	if getgenv().HydrogenESP_Loop then getgenv().HydrogenESP_Loop:Disconnect(); getgenv().HydrogenESP_Loop=nil end
+	if getgenv().XoneScriptKESP_Loop then getgenv().XoneScriptKESP_Loop:Disconnect(); getgenv().XoneScriptKESP_Loop=nil end
 	if ScreenGui      then ScreenGui:Destroy();      ScreenGui=nil end
 	if ChamsContainer then ChamsContainer:Destroy(); ChamsContainer=nil end
 	if MeshChamsFolder then MeshChamsFolder:Destroy(); MeshChamsFolder=nil end
 	CleanupMeshChams(Workspace)
 	for _,player in ipairs(BootstrapPlayers:GetPlayers()) do CleanupCharacterMeshChams(player.Character) end
-	getgenv().HydrogenESP_UI=nil
+	getgenv().XoneScriptKESP_UI=nil
 end
 
-function ESP:Load(config)
+function XoneScriptKESP:Load(config)
 	self:Unload()
 	ESPConfig=DeepMerge(DeepCopy(DefaultESPConfig), config or {})
 	InvalidateConfigCache()   -- flush cache on full reload
@@ -1636,14 +1638,14 @@ function ESP:Load(config)
 		end
 	end)
 
-	getgenv().HydrogenESP_Loop=RunService.RenderStepped:Connect(RuntimeStep)
+	getgenv().XoneScriptKESP_Loop=RunService.RenderStepped:Connect(RuntimeStep)
 	ScanDirectories()
 	return self
 end
 
-function ESP:GetConfig() return ESPConfig end
-function ESP:InvalidateCache() InvalidateConfigCache() end
+function XoneScriptKESP:GetConfig() return ESPConfig end
+function XoneScriptKESP:InvalidateCache() InvalidateConfigCache() end
 
-getgenv().HydrogenESP_Unload = function() ESP:Unload() end
-ESP:Load()
-return ESP
+getgenv().XoneScriptKESP_Unload = function() XoneScriptKESP:Unload() end
+XoneScriptKESP:Load()
+return XoneScriptKESP
