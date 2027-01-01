@@ -4139,6 +4139,9 @@ end;
 		end;
 		local Obj = { Container = Container, Box = Box, Popup = Popup };
 		function Obj:Get() return Value end;
+        if Flag=='PageStyle' or Flag=='TabStyle' then
+            function Obj:_SyncStyle(style) SetVal(style,false) end
+        end
 		function Obj:Set(V)
 			if Multi then
 				local nextValue=Selection(V)
@@ -4953,10 +4956,45 @@ local function nativeConfigPath(lib,name)
     return (lib.ConfigFolder or lib.Directory)..'/Configs/'..id..'.json'
 end
 
+-- Navigation preferences are library-wide like UI Scale. The user's choice is
+-- stored, not the temporary layout computed for a particular screen width.
+Library.PageStyle='Auto'
+Library.TabStyle='Native'
+local styleControls={PageStyle=setmetatable({},{__mode='k'}),TabStyle=setmetatable({},{__mode='k'})}
+local function setStyle(key,v)
+    local name=string.lower(tostring(v or ''))
+    local style
+    if name=='sidebar' or name=='left' or name=='侧边栏' then
+        style='Sidebar'
+    elseif name=='native' or name=='top' or name=='顶部' then
+        style='Native'
+    else
+        style=key=='PageStyle' and 'Auto' or 'Native'
+    end
+    local changed=Library[key]~=style
+    Library[key]=style
+    Library.Flags[key]=style
+    for control in pairs(styleControls[key]) do
+        if control.Container.Parent and control:Get()~=style then control:_SyncStyle(style) end
+    end
+    if changed then
+        Library:_DismissPopup()
+        for _,win in ipairs(Library._Windows or {}) do
+            if not win.Destroyed and win.Gui.Parent and win._LayoutNow then win._LayoutNow(false) end
+        end
+    end
+    return style
+end
+function Library:SetPageStyle(style) return setStyle('PageStyle',style) end
+function Library:SetTabStyle(style) return setStyle('TabStyle',style) end
+function Library:_ApplyTabLayout(win) if win and win._LayoutNow then win._LayoutNow() end end
+
 local ApplySettingsContents = nil;
 function Library:Window(Opts)
     Opts = typeof(Opts)=='table' and Opts or {}
     if Opts.ConfigFolder~=nil then self:SetConfigFolder(Opts.ConfigFolder) end
+    if Opts.PageStyle~=nil then self:SetPageStyle(Opts.PageStyle) end
+    if Opts.TabStyle~=nil then self:SetTabStyle(Opts.TabStyle) end
     local touch = IsMobilePlatform
     local function ui(class, parent, props)
         props.Parent = parent
@@ -5479,18 +5517,24 @@ function Library:Window(Opts)
         local dt=(animated and p._pageSide==side and Window.Visible) and (active and 0.20 or 0.15) or 0
         p._pageKey,p._pageSide,p._pageTint=key,side,Library.Accent
         local icon=p.IconImage
-        local left=narrow and 3 or icon and (side>110 and 35 or 26) or 10
-        local shift=narrow and 0 or active and (side>110 and 4 or 3) or hover and 1 or 0
+        local compact=side>0 and side<80
+        if p._iconOnly~=compact then
+            p._iconOnly=compact
+            p.Label.Visible=not (compact and icon~=nil)
+            p.Label.Text=compact and not icon and Initial(p.Name) or p.Name
+        end
+        local left=(narrow or compact) and 3 or icon and (side>110 and 35 or 26) or 10
+        local shift=(narrow or compact) and 0 or active and (side>110 and 4 or 3) or hover and 1 or 0
         local idle=rgb('A0A0A0')
         local col=active and Library.Accent or hover and rgb('E0E0E0') or idle
         if col.R+col.G+col.B<0.95 then col=ink end
-        p.Label.TextXAlignment=narrow and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+        p.Label.TextXAlignment=(narrow or compact) and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
         Library:_Motion(p.Label,dt,{
             Position=box(left+shift,0),Size=rect(1,-left-shift-3,1,0),TextColor3=active and ink or col
         })
         if icon then
             icon.Visible=not narrow
-            Library:_Motion(icon,dt,{ImageColor3=col,Position=rect(0,(side>110 and 11 or 6)+shift,0.5,-7)})
+            Library:_Motion(icon,dt,{ImageColor3=col,Position=compact and rect(.5,-7,.5,-7) or rect(0,(side>110 and 11 or 6)+shift,.5,-7)})
         end
         Library:_Motion(p.Button,dt,{BackgroundTransparency=hover and 0.72 or 1})
     end
@@ -5654,16 +5698,17 @@ function Library:Window(Opts)
         local pageHeight=touch and 39 or 36
         local row=touch and 38 or 34
         local inset=touch and 8 or 12
-        local side=many and not narrow and (W>=710 and 136 or 106) or 0
-        local padTop=many and narrow and (pageHeight+6) or 0
+        local useRail=many and (Library.PageStyle=='Sidebar' or (Library.PageStyle=='Auto' and not narrow))
+        local side=useRail and (W>=710 and 136 or W>=410 and 106 or 52) or 0
+        local padTop=many and not useRail and (pageHeight+6) or 0
         local ch=H-head-(footH>0 and (footH+(H<275 and 0 or 4)) or inset)
         local bar,sub=Window.PageBar,Window.TabBar
         bar.Visible=many; rail.Visible=side>0
         Window._PageBarW=side
         if many then
-            bar.Position=box(8,narrow and 5 or 10)
-            rail.Position=box(side,0); rail.Size=box(1,ch)
-            if narrow then
+            bar.Position=box(8,side==0 and 5 or 10)
+            rail.Position=box(side,0);rail.Size=box(1,ch)
+            if side==0 then
                 local bw=math.max(72,math.floor((W-16-(#pages-1)*4)/#pages))
                 reveal(bar,pages,false,W-16,pageHeight,bw,pageHeight,Window._ActivePage)
             else
@@ -5672,7 +5717,7 @@ function Library:Window(Opts)
         end
         local tabs=Window._ActivePage and Window._ActivePage.Tabs or Window._Tabs
         local show=#tabs>1
-        local vertical=show and Library.TabStyle=='Sidebar' and not narrow and (not many or W>=715)
+        local vertical=show and Library.TabStyle=='Sidebar' and not narrow and (side==0 or W>=715)
         local x,y=side+inset,padTop+4
         sub.Visible=show
         if show then
@@ -5707,13 +5752,7 @@ function Library:Window(Opts)
         paintNav(animated==true)
     end
     Window._LayoutNow=layout
-    Library.TabStyle=Library.TabStyle or 'Native'
-    function Library:_ApplyTabLayout(win) if win and win._LayoutNow then win._LayoutNow() end end
-    function Library:SetTabStyle(v)
-        self.TabStyle=(v=='Sidebar' or v=='侧边栏') and 'Sidebar' or 'Native'
-        self:_DismissPopup()
-        for _,win in ipairs(self._Windows or {}) do self:_ApplyTabLayout(win) end
-    end
+
     -- Selection changes are not viewport changes. Keep each tab's content
     -- tree, scroll position and column assignment intact until geometry changes.
     local function scrollTo(bar,item,vertical)
@@ -6711,7 +6750,15 @@ end;
 function Library:Watermark(Opts)
 	if typeof(Opts) == "string" or typeof(Opts) == "number" then Opts = { Text = tostring(Opts) } end;
 	Opts = typeof(Opts) == "table" and Opts or {};
-	local Text = tostring(Opts.Text or Opts.Title or "XoneScriptK");
+    local initial=Opts.Text
+    local title=Opts.Title
+    if title==nil then title=Opts.Prefix end
+    if title==nil and initial~=nil then
+        title=tostring(initial):match('^%s*([^|]-)%s*|') or tostring(initial)
+    end
+    if title==nil then title='XoneScriptK' end
+    title=title==false and '' or tostring(title)
+    local Text=initial~=nil and tostring(initial) or title
 	local Height = math.clamp(tonumber(Opts.Height) or 24, 20, 200);
 	local Position = typeof(Opts.Position) == "UDim2" and Opts.Position or UDim2.fromOffset(10, 110);
 	local AnchorPoint = typeof(Opts.AnchorPoint) == "Vector2" and Opts.AnchorPoint or Vector2.zero;
@@ -6790,11 +6837,23 @@ function Library:Watermark(Opts)
 	self:Draggable(Frame);
 	local Obj = {
 		Gui = Gui; Frame = Frame; Label = Lbl; IconImage = Logo;
+        Title = title;
 		Visible = Opts.Visible ~= false; Destroyed = false;
 		_AutoUpdate = Opts.AutoUpdate ~= false; RefreshRate = tonumber(Opts.RefreshRate);
 	};
 	function Obj:SetText(NewText) Lbl.Text = tostring(NewText or "") end;
 	function Obj:GetText() return Lbl.Text end;
+    function Obj:SetTitle(value)
+        if self.Destroyed then return self end
+        self.Title=value==nil and 'XoneScriptK' or value==false and '' or tostring(value)
+        if self._AutoUpdate and Library._Watermark==self and Library._RenderWatermark then
+            Library._RenderWatermark(self)
+        else
+            self:SetText(self.Title)
+        end
+        return self
+    end
+    function Obj:GetTitle() return self.Title end
 	function Obj:SetVisible(State)
 		self.Visible = State == true;
 		Gui.Enabled = self.Visible;
@@ -7587,12 +7646,21 @@ function Library:Playerlist(Opts)
 end;
 ApplySettingsContents = function(self)
 		local SecMenu = self:Section({ Name = "Menu", Side = "Left" });
-		SecMenu:Dropdown({
-			Name    = "Tab Style"; Flag = "TabStyle";
-			Options = { "Sidebar", "Native" };
-			Default = Library.TabStyle or "Sidebar";
-			Callback = function(V) Library:SetTabStyle(V) end;
-		});
+        local PageStyleDropdown = SecMenu:Dropdown({
+            Name = "Page Style"; Flag = "PageStyle";
+            Options = { "Auto", "Sidebar", "Native" };
+            Default = Library.PageStyle;
+            Tooltip = "Auto adapts to width. Sidebar places pages on the left. Native places them at the top.";
+            Callback = function(V) Library:SetPageStyle(V) end;
+        });
+        local TabStyleDropdown = SecMenu:Dropdown({
+            Name = "Tab Style"; Flag = "TabStyle";
+            Options = { "Sidebar", "Native" };
+            Default = Library.TabStyle;
+            Callback = function(V) Library:SetTabStyle(V) end;
+        });
+        styleControls.PageStyle[PageStyleDropdown]=true
+        styleControls.TabStyle[TabStyleDropdown]=true
 		SecMenu:Dropdown({
 			Name    = "Notification Position"; Flag = "NotifyPosition";
 			Options = { "Top Right", "Top Left" };
@@ -7698,37 +7766,43 @@ ApplySettingsContents = function(self)
 				if Ok and Info and Info.Name then GameName = Info.Name end;
 			end);
 			local Acc = 0;
-			Library:Connection(RunService.Heartbeat, function(Dt)
-				local W = Library._Watermark;
-				if not (W and W.Gui and W.Gui.Enabled) or W._AutoUpdate == false then return end;
-				local Rate = tonumber(W.RefreshRate) or Library.Flags.WatermarkRate or 0.1;
-				Acc = Acc + Dt;
-				if Acc < Rate then return end;
-				Acc = 0;
-				local Opts = Library.Flags.WatermarkOpts or {};
-				local Parts = {};
-				if Opts.Title              then table.insert(Parts, "XoneScriptK") end;
-				if Opts.Fps                then table.insert(Parts, Fps .. " fps") end;
-				if Opts.Ping and LP        then table.insert(Parts, math.round(LP:GetNetworkPing() * 1000) .. " ms") end;
-				if Opts["Game Name"]       then table.insert(Parts, GameName) end;
-				if Opts["User ID"] and LP  then table.insert(Parts, tostring(LP.UserId)) end;
-				if Opts["LocalPlayer Name"] and LP then table.insert(Parts, LP.Name) end;
-				if Opts.Date               then table.insert(Parts, os.date("%H:%M:%S")) end;
-				if #Parts > 0 then
-					local Body   = table.concat(Parts, " | ");
-					local Prefix = Library.Flags.MenuPrefix or "";
-					local Suffix = Library.Flags.MenuSuffix or "";
-					if Prefix ~= "" then Body = Prefix .. " " .. Body end;
-					if Suffix ~= "" then Body = Body   .. " " .. Suffix end;
-					W:SetText(Body);
-				end;
-			end);
+            -- Recompose the HUD from its fields. Never parse already-rendered stats
+            -- back into the title, or overwrite it with a hardcoded library name.
+            local function renderHUD(W)
+                if not W or W.Destroyed or W._AutoUpdate==false then return end
+                local fields=Library.Flags.WatermarkOpts or {}
+                local parts={}
+                if fields.Title and W.Title~='' then table.insert(parts,W.Title) end
+                if fields.Fps then table.insert(parts,Fps..' fps') end
+                if fields.Ping and LP then table.insert(parts,math.round(LP:GetNetworkPing()*1000)..' ms') end
+                if fields['Game Name'] then table.insert(parts,GameName) end
+                if fields['User ID'] and LP then table.insert(parts,tostring(LP.UserId)) end
+                if fields['LocalPlayer Name'] and LP then table.insert(parts,LP.Name) end
+                if fields.Date then table.insert(parts,os.date('%H:%M:%S')) end
+                local body=table.concat(parts,' | ')
+                local prefix=Library.Flags.MenuPrefix or ''
+                local suffix=Library.Flags.MenuSuffix or ''
+                if prefix~='' then body=prefix..(body~='' and ' ' or '')..body end
+                if suffix~='' then body=body..(body~='' and ' ' or '')..suffix end
+                if W:GetText()~=body then W:SetText(body) end
+            end
+            Library._RenderWatermark=renderHUD
+            Library:Connection(RunService.Heartbeat,function(Dt)
+                local W=Library._Watermark
+                if not (W and W.Gui and W.Gui.Enabled) or W._AutoUpdate==false then return end
+                Acc+=Dt
+                if Acc<(tonumber(W.RefreshRate) or Library.Flags.WatermarkRate or .1) then return end
+                Acc=0
+                renderHUD(W)
+            end)
 		end;
 		local Controls = {
 			Sections = {
 				Menu = SecMenu;
 				HUD  = SecHud;
 			};
+            PageStyle = PageStyleDropdown;
+            TabStyle = TabStyleDropdown;
 			Watermark      = WatermarkToggle;
 			KeybindList    = KeybindListToggle;
 			UIScale        = UIScaleSlider;
@@ -11671,6 +11745,7 @@ do
 			Logo = Opts.Logo; Icon = Opts.Icon;
             MiniTitle = Opts.MiniTitle; MiniIcon = Opts.MiniIcon;
             Footer = Opts.Footer; Version = Opts.Version; ConfigFolder = Opts.ConfigFolder;
+            PageStyle = Opts.PageStyle; TabStyle = Opts.TabStyle;
 			DisableSearch = Opts.DisableSearch; SearchPlaceholder = Opts.SearchPlaceholder; MobileFit = Opts.MobileFit;
 		});
 	end;
